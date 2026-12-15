@@ -45,7 +45,7 @@ Only `VITE_API_URL` belongs in the frontend. Vite exposes it to the browser at b
 
 **AI selection:** OpenRouter takes priority. Without its key, the server uses Gemini; without either key, Mock AI returns deterministic suggestions. Provider errors return `502` rather than switching providers. Free models may have quotas or limited availability.
 
-**Invitations:** Gmail SMTP takes priority. Resend is selected only when SMTP is not configured. Without mail credentials, admins can copy links. HMAC-SHA256 tokens expire after 48 hours and require the invited email account. Resending invalidates the previous link.
+**Email:** Gmail SMTP takes priority. Resend is selected only when SMTP is not configured. Without mail credentials, admins can copy invitation links. HMAC-SHA256 invitation tokens expire after 48 hours and require the invited email account. Resending invalidates the previous link. Direct self-registration also sends a welcome email when a provider is configured; delivery failure does not undo account creation.
 
 ## Architecture and decisions
 

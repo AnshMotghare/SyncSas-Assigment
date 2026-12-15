@@ -23,7 +23,7 @@ function validateCredentials(req, res, next) {
   next();
 }
 
-export function authRouter({ jwtSecret, options, session, csrf, csrfToken, authenticate, verifyToken }) {
+export function authRouter({ jwtSecret, options, session, csrf, csrfToken, authenticate, verifyToken, welcome }) {
   const router = Router();
 
   router.get('/csrf-token', (req, res) => {
@@ -54,6 +54,7 @@ export function authRouter({ jwtSecret, options, session, csrf, csrfToken, authe
     const passwordHash = await bcrypt.hash(password, rounds);
     try {
       const user = await User.create({ name: name.trim(), email, passwordHash });
+      await welcome?.({ name: user.name, email: user.email });
       signIn(res, user, 201);
     } catch (err) {
       if (err.code !== 11000) throw err;

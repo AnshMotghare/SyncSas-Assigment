@@ -46,10 +46,10 @@ export function createApp({ clientOrigin, isReady, jwtSecret, production = false
 
   if (jwtSecret) {
     const guards = security({ clientOrigin, jwtSecret, production });
-    app.use('/api/auth', guards.protect, authRouter(guards));
+    const invites = invitations({ clientOrigin, jwtSecret, ...mail });
+    app.use('/api/auth', guards.protect, authRouter({ ...guards, welcome: invites.welcome }));
     app.use('/api/tasks', guards.protect, guards.authenticate, taskRouter);
     app.use('/api/projects/:projectId/discussions', guards.protect, guards.authenticate, discussionRouter);
-    const invites = invitations({ clientOrigin, jwtSecret, ...mail });
     app.use('/api/projects', guards.protect, guards.authenticate, (req, res, next) => {
       req.invites = invites;
       next();

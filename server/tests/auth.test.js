@@ -9,9 +9,9 @@ import { User } from '../models/User.js';
 const clientOrigin = 'https://client.example.org';
 const credentials = { name: ' Ada ', email: ' Ada+Work@Example.org ', password: '🌱'.repeat(18) };
 
-async function listen(t) {
+async function listen(t, mail) {
   const jwtSecret = randomBytes(32).toString('hex');
-  const server = createApp({ clientOrigin, jwtSecret, production: true, isReady: () => true }).listen(0, '127.0.0.1');
+  const server = createApp({ clientOrigin, jwtSecret, mail, production: true, isReady: () => true }).listen(0, '127.0.0.1');
   t.after(() => server[Symbol.asyncDispose]());
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/auth/`;
@@ -22,6 +22,7 @@ async function listen(t) {
     'x-csrf-token': (await csrf.json()).data.csrfToken };
   return {
     jwtSecret, cookie,
+    mail,
     post: (path, body, override) => fetch(base + path, {
       method: 'POST', headers: { ...headers, ...override }, body: JSON.stringify(body),
     }),
@@ -71,13 +72,28 @@ test('normalized registration, safe errors, JWT expiry and server-side logout', 
     return { matchedCount: 1 };
   });
 
-  const { post, me, cookie, jwtSecret } = await listen(t);
+  const sent = [];
+  let failMail = false;
+  const { post, me, cookie, jwtSecret } = await listen(t, {
+    apiKey: 'fake',
+    transport: async (url, options) => {
+      if (failMail) throw new Error('provider unavailable');
+      sent.push({ url, ...options, body: JSON.parse(options.body) });
+      return Response.json({ id: 'welcome' });
+    },
+  });
   const registered = await post('register', credentials);
   assert.equal(registered.status, 201);
   assert.ok(row.passwordHash.startsWith('$2'));
   const user = { id: String(row._id), name: 'Ada', email: 'ada+work@example.org' };
   const expected = { success: true, data: { user } };
   assert.deepEqual(await registered.json(), expected);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].body.subject, 'Welcome to Sprout');
+  assert.ok(sent[0].body.text.includes('Ada'));
+  assert.ok(sent[0].body.html.includes('Ada'));
+  assert.ok(!sent[0].body.text.includes(credentials.password));
+  assert.ok(!sent[0].body.html.includes(credentials.password));
   assert.equal((await post('register', { ...credentials, email: user.email })).status, 409);
   const bad = await post('login', { ...credentials, password: 'incorrect' });
   const missing = await post('login', { ...credentials, email: 'missing@example.org' });
@@ -102,4 +118,6 @@ test('normalized registration, safe errors, JWT expiry and server-side logout', 
   assert.equal((await me(session)).status, 401);
   row.email = 'ada@legacy_host.org';
   assert.equal((await post('login', { email: row.email, password: credentials.password })).status, 200);
+  failMail = true;
+  assert.equal((await post('register', { name: 'New User', email: 'new@example.org', password: credentials.password })).status, 201);
 });

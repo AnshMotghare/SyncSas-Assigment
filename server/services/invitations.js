@@ -94,6 +94,31 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
       { $set: { 'invitations.$.delivery': delivery } });
   }
 
+  async function welcome({ name, email }) {
+    if (!smtp && !apiKey) return false;
+    const url = escapeHtml(clientOrigin);
+    const message = { from: sender, to: [email], subject: 'Welcome to Sprout',
+      text: `Welcome to Sprout, ${name}!\n\nOrganize your tasks, collaborate on projects, and use AI to plan your work.\n\nOpen Sprout: ${clientOrigin}`,
+      html: `<div style="max-width:540px;margin:auto;font:16px/1.5 Arial,sans-serif;color:#14211a;border:1px solid #dce6df;border-radius:12px;overflow-wrap:anywhere">
+        <div style="background:#175c42;color:white;padding:16px 24px;font-size:22px;font-weight:bold;border-radius:12px 12px 0 0">Sprout</div>
+        <div style="padding:24px">
+          <h1 style="margin:0;font-size:24px">Welcome to Sprout, ${escapeHtml(name)}!</h1>
+          <p>Sprout helps you organize tasks, collaborate on projects, and use AI to plan your work.</p>
+          <a href="${url}" style="display:inline-block;padding:12px 24px;background:#175c42;color:white;border-radius:8px;font-weight:bold;text-decoration:none">Open Sprout</a>
+          <p style="font-size:14px">If the button doesn’t work, open this link:<br><a href="${url}" style="color:#175c42;word-break:break-all">${url}</a></p>
+        </div>
+      </div>` };
+    try {
+      if (smtp) return Boolean((await smtp.sendMail(message)).accepted.length);
+      const response = await (transport ?? fetch)('https://api.resend.com/emails', {
+        method: 'POST', signal: AbortSignal.timeout(8000), redirect: 'error',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(message),
+      });
+      return response.ok && Boolean((await response.json()).id);
+    } catch { return false; }
+  }
+
   async function accept(req, res) {
     const value = req.body?.token;
     const invalid = () => sendError(res, 400, 'BAD_REQUEST', 'Invalid or expired invitation.');
@@ -120,5 +145,5 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
     res.json({ success: true, data: { projectId } });
   }
 
-  return { present, reserve, deliver, accept };
+  return { present, reserve, deliver, welcome, accept };
 }
