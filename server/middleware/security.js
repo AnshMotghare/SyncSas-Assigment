@@ -19,7 +19,11 @@ export function security({ clientOrigin, jwtSecret, production }) {
     const denied = () => sendError(res, 403, 'FORBIDDEN', 'Request forbidden.');
     if (origin !== undefined && origin !== clientOrigin) return denied();
     req.cookies = parseCookie(req.headers.cookie ?? '');
-    if (['POST', 'PATCH', 'DELETE'].includes(req.method)) {
+    // Login and registration have no authenticated session yet; origin checks
+    // still apply, while authenticated mutations remain CSRF-protected.
+    const csrfRequired = ['POST', 'PATCH', 'DELETE'].includes(req.method) &&
+      !((req.path === '/login' || req.path === '/register') && req.method === 'POST');
+    if (csrfRequired) {
       const nonce = req.cookies[csrf];
       const header = req.get('x-csrf-token');
       if (!origin || !nonce || !header || !/^[a-f0-9]{64}$/.test(header) ||
