@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { invitations } from './services/invitations.js';
@@ -57,7 +60,16 @@ export function createApp({ clientOrigin, isReady, jwtSecret, production = false
     }), invites.accept);
     app.use('/api/ai', guards.protect, guards.authenticate, aiRouter(ai));
   }
-  app.use((req, res) => sendError(res, 404, 'NOT_FOUND', 'Route not found.'));
+  const notFound = (req, res) => sendError(res, 404, 'NOT_FOUND', 'Route not found.');
+  app.use('/api', notFound);
+
+  const dist = fileURLToPath(new URL('../frontend/dist/', import.meta.url));
+  const index = path.join(dist, 'index.html');
+  if (existsSync(index)) {
+    app.use(express.static(dist));
+    app.use((req, res, next) => req.method === 'GET' ? res.sendFile(index) : next());
+  }
+  app.use(notFound);
   app.use(handleError);
   return app;
 }
