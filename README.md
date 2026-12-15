@@ -55,19 +55,24 @@ Only `VITE_API_URL` belongs in the frontend. Vite exposes it to the browser at b
 
 These sanitized screenshots show the working dashboard, task workflow, AI suggestions, projects, invitations, and discussions. Account details are blurred or redacted.
 
-| Area | Screenshot |
-| --- | --- |
-| Dashboard | [Dashboard](docs/screenshots/01-dashboard.png) |
-| New task | [Task modal](docs/screenshots/02-new-task.png) |
-| AI description | [AI description](docs/screenshots/03-ai-description.png) |
-| AI task breakdown | [AI steps](docs/screenshots/04-ai-steps.png) |
-| My Tasks | [My Tasks](docs/screenshots/05-my-tasks.png) |
-| Projects | [Projects](docs/screenshots/06-projects.png) |
-| New project | [New project](docs/screenshots/07-new-project.png) |
-| Project with details | [Project creation](docs/screenshots/08-project-filled.png) |
-| Project tasks | [Project tasks](docs/screenshots/09-project-tasks.png) |
-| Members and invitations | [Members](docs/screenshots/10-members.png) |
-| Discussions | [Discussions](docs/screenshots/11-discussions.png) |
+### Dashboard
+![Sprout dashboard](docs/screenshots/01-dashboard.png)
+
+### Task workflow
+![New task modal](docs/screenshots/02-new-task.png)
+![AI-generated description](docs/screenshots/03-ai-description.png)
+![AI task breakdown](docs/screenshots/04-ai-steps.png)
+![My Tasks](docs/screenshots/05-my-tasks.png)
+
+### Projects
+![Projects](docs/screenshots/06-projects.png)
+![New project](docs/screenshots/07-new-project.png)
+![Project creation](docs/screenshots/08-project-filled.png)
+![Project tasks](docs/screenshots/09-project-tasks.png)
+
+### Collaboration
+![Members and invitations](docs/screenshots/10-members.png)
+![Discussions](docs/screenshots/11-discussions.png)
 
 ### Database schema
 
