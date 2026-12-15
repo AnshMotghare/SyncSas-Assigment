@@ -89,7 +89,7 @@ test('normalized registration, safe errors, JWT expiry and server-side logout', 
   assert.equal(login.status, 200);
   assert.deepEqual(await login.json(), expected);
   const setCookie = login.headers.get('set-cookie');
-  for (const flag of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Max-Age=3600']) assert.ok(setCookie.includes(flag));
+  for (const flag of ['HttpOnly', 'Secure', 'SameSite=None', 'Max-Age=3600']) assert.ok(setCookie.includes(flag));
   const session = setCookie.split(';')[0];
   const [key, token] = session.split('=');
   const { exp, iat, sub, version } = jwt.verify(token, jwtSecret);

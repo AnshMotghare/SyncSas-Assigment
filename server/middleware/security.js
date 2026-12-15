@@ -7,7 +7,7 @@ import { sendError } from './errors.js';
 export const unauthorized = res => sendError(res, 401, 'UNAUTHORIZED', 'Authentication required.');
 
 export function security({ clientOrigin, jwtSecret, production }) {
-  const options = { httpOnly: true, secure: production, sameSite: 'lax', path: '/' };
+  const options = { httpOnly: true, secure: production, sameSite: production ? 'none' : 'lax', path: '/' };
   const prefix = production ? '__Host-' : '';
   const session = `${prefix}sprout_session`;
   const csrf = `${prefix}sprout_csrf`;
