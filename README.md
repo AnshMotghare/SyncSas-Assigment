@@ -51,6 +51,24 @@ Only `VITE_API_URL` belongs in the frontend. Vite exposes it to the browser at b
 
 `frontend/` is a React 19 single-page app with React Router, Tailwind CSS and Vite. Its API client sends cookies and handles CSRF tokens. `server/` uses Express 5 routes, middleware and services with Mongoose for MongoDB. Keeping AI and mail calls on the server protects provider credentials. In production, Express serves `frontend/dist` and falls back to the SPA for browser routes, keeping the UI and API on one origin.
 
+## Screenshots
+
+These sanitized screenshots show the working dashboard, task workflow, AI suggestions, projects, invitations, and discussions. Account details are blurred or redacted.
+
+| Area | Screenshot |
+| --- | --- |
+| Dashboard | [Dashboard](docs/screenshots/01-dashboard.png) |
+| New task | [Task modal](docs/screenshots/02-new-task.png) |
+| AI description | [AI description](docs/screenshots/03-ai-description.png) |
+| AI task breakdown | [AI steps](docs/screenshots/04-ai-steps.png) |
+| My Tasks | [My Tasks](docs/screenshots/05-my-tasks.png) |
+| Projects | [Projects](docs/screenshots/06-projects.png) |
+| New project | [New project](docs/screenshots/07-new-project.png) |
+| Project with details | [Project creation](docs/screenshots/08-project-filled.png) |
+| Project tasks | [Project tasks](docs/screenshots/09-project-tasks.png) |
+| Members and invitations | [Members](docs/screenshots/10-members.png) |
+| Discussions | [Discussions](docs/screenshots/11-discussions.png) |
+
 ### Database schema
 
 | Model | Main fields and relationships |
