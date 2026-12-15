@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'vite';
 import { signIn, restoreSession, logout, validateCredentials } from '../src/auth.js';
+import { onSessionExpired, request } from '../src/services/api.js';
 
 const user = { id: '1', name: 'Ada Lane', email: 'ada@example.com' };
 const login = { email: user.email, password: ' pass123 ' };
@@ -18,7 +19,7 @@ test('cookie session and fresh CSRF header for each mutation', async t => {
   assert.equal(await logout(), null);
   const calls = fetch.mock.calls.map(({ arguments: [url, options] }) => {
     assert.equal(options.credentials, 'include');
-    assert.ok(url.startsWith('http://localhost:5000/api/auth/'));
+    assert.ok(url.startsWith('/api/auth/'));
     if (options.method === 'POST') assert.equal(options.headers['Content-Type'], 'application/json');
     return [url.split('/').pop(), options.method ?? 'GET', options.headers?.['X-CSRF-Token'], options.body];
   });
@@ -44,6 +45,20 @@ test('expired session is distinct from bad credentials, missing CSRF and network
   await assert.rejects(signIn(login), /security token/);
   assert.equal(fetch.mock.callCount(), 6);
   await assert.rejects(restoreSession(), /Cannot reach Sprout/);
+});
+
+test('only protected 401s from the current session trigger expiration', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 401 }));
+  const expired = t.mock.fn();
+  const unsubscribe = onSessionExpired(expired);
+  const stale = request('tasks');
+  unsubscribe();
+  t.after(onSessionExpired(() => expired()));
+  await assert.rejects(stale, { status: 401 });
+  await assert.rejects(request('auth/login'), { status: 401 });
+  assert.equal(expired.mock.callCount(), 0);
+  await assert.rejects(request('tasks'), { status: 401 });
+  assert.equal(expired.mock.callCount(), 1);
 });
 
 test('validation counts code points and limits UTF-8 bytes', () => {

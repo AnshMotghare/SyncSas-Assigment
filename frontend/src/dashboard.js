@@ -1,4 +1,6 @@
-import { request, write } from './auth.js';
+import { request, write } from './services/api.js';
+
+export const defaultFilters = { status: 'all', priority: 'all', category: 'all', view: 'all', search: '', page: 1, sort: 'dueDate' };
 
 export const categories = [
   { name: 'Design', icon: 'palette' },
@@ -30,14 +32,19 @@ export async function suggest(kind, { title, description }) {
   return data;
 }
 
+export function checklistPatch(steps) {
+  const checked = steps.filter(step => step.done).length;
+  return { steps, status: !checked ? 'todo' : checked === steps.length ? 'done' : 'in_progress' };
+}
+
 export function acceptStep(steps, title) {
   if (!title.trim()) throw new Error('Enter a step title.');
-  return { steps: [...steps.map(({ title, done }) => ({ title, done: done ?? false })),
-    { title: title.trim(), done: false }] };
+  return checklistPatch([...steps.map(({ title, done }) => ({ title, done: done ?? false })),
+    { title: title.trim(), done: false }]);
 }
 
 export function toggleStep(task, index) {
-  return { steps: task.steps.map(({ title, done }, i) => ({ title, done: i === index ? !done : done })) };
+  return checklistPatch(task.steps.map(({ title, done = false }, i) => ({ title, done: i === index ? !done : done })));
 }
 
 export function deadlineInfo({ dueDate, status }, now = new Date()) {

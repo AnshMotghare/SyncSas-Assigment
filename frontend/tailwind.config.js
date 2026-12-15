@@ -73,21 +73,6 @@ export default {
         'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
         'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
       },
-      transitionDuration: {
-        'state-change': '150ms',
-        'surface-enter': '250ms',
-        'progress-update': '400ms',
-      },
-      transitionDelay: {
-        'state-change': '0ms',
-        'surface-enter': '0ms',
-        'progress-update': '0ms',
-      },
-      transitionTimingFunction: {
-        'state-change': 'ease-out',
-        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
-        'progress-update': 'cubic-bezier(0.22, 1, 0.36, 1)',
-      },
     },
   },
   plugins: [forms],

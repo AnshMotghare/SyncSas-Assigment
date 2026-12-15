@@ -57,7 +57,7 @@ export default function TaskItem({
         isOverdue ? 'border-l-4 border-l-priority-high' : ''
       } rounded-md px-md py-sm shadow-[0_2px_8px_-2px_rgba(20,33,26,0.04)] hover:border-primary/50 transition-colors duration-state-change ease-state-change flex flex-col gap-sm`}
     >
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-md">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-md">
         {/* Left: Checkbox + Title + Step Toggle */}
         <div className="flex items-start md:items-center gap-sm min-w-0 flex-1">
           <button
@@ -110,7 +110,7 @@ export default function TaskItem({
         </div>
 
         {/* Right: Metadata Tags + Row Menu */}
-        <div className="flex flex-wrap items-center justify-between md:justify-end gap-sm pl-[36px] md:pl-0 md:max-w-[65%]">
+        <div className="flex flex-wrap items-center justify-between xl:justify-end gap-sm sm:pl-[36px] xl:pl-0 xl:max-w-[60%]">
           <div className="flex flex-wrap items-center gap-sm">
             {/* Status Tag */}
             <span
@@ -154,7 +154,7 @@ export default function TaskItem({
           </div>
 
           {/* Row Menu */}
-          <div className="relative" ref={menuRef}>
+          <div className="relative ml-auto" ref={menuRef}>
             <button
               type="button"
               onClick={() => onToggleMenu(task.id)}
@@ -212,7 +212,7 @@ export default function TaskItem({
 
       {/* Expandable Steps Checklist */}
       {expanded && stepsTotal > 0 && (
-        <div className="ml-[36px] mr-md mb-xs p-md rounded-md bg-surface border border-outline-variant flex flex-col gap-sm">
+        <div className="sm:ml-[36px] sm:mr-md mb-xs p-md rounded-md bg-surface border border-outline-variant flex flex-col gap-sm">
           <div className="flex items-center justify-between gap-md">
             <span className="font-label text-label-md text-on-surface-variant">
               Checklist progress
@@ -257,7 +257,7 @@ export default function TaskItem({
                       check
                     </span>
                   </span>
-                  <span className="min-w-0 break-words">{step.title}</span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{step.title}</span>
                 </button>
               </li>
             ))}

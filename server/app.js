@@ -1,21 +1,26 @@
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
+import { invitations } from './services/invitations.js';
 import helmet from 'helmet';
 import cors from 'cors';
 import { handleError, sendError } from './middleware/errors.js';
 import { authRouter } from './routes/auth.js';
 import { security } from './middleware/security.js';
 import { taskRouter } from './routes/tasks.js';
+import { projectRouter } from './routes/projects.js';
+import { discussionRouter } from './routes/discussions.js';
 import { aiRouter } from './routes/ai.js';
 
 const apiRoutes = [
   '/health', '/auth/csrf-token', '/auth/register', '/auth/login', '/auth/me', '/auth/logout',
-  '/tasks', '/tasks/stats', '/ai/description', '/ai/breakdown',
+  '/tasks', '/tasks/stats', '/projects', '/ai/description', '/ai/breakdown',
 ];
 
 function logRequest(req, res, next) {
   const start = performance.now();
   const path = req.path.toLowerCase().replace(/\/$/, '');
-  const route = apiRoutes.find(name => name === path) ?? (/^\/tasks\/[^/]+$/.test(path) ? '/tasks/:id' : '/unknown');
+  const detail = /^\/(tasks|projects)\/[^/]+$/.exec(path);
+  const route = apiRoutes.find(name => name === path) ?? (detail ? `/${detail[1]}/:id` : '/unknown');
   res.once('finish', () => {
     const elapsed = Math.round(performance.now() - start);
     console.info(`${req.method} /api${route} ${res.statusCode} ${elapsed}ms`);
@@ -23,7 +28,7 @@ function logRequest(req, res, next) {
   next();
 }
 
-export function createApp({ clientOrigin, isReady, jwtSecret, production = false, ai }) {
+export function createApp({ clientOrigin, isReady, jwtSecret, production = false, ai, mail }) {
   const app = express();
   if (!production) app.use('/api', logRequest);
   app.use(helmet());
@@ -40,6 +45,16 @@ export function createApp({ clientOrigin, isReady, jwtSecret, production = false
     const guards = security({ clientOrigin, jwtSecret, production });
     app.use('/api/auth', guards.protect, authRouter(guards));
     app.use('/api/tasks', guards.protect, guards.authenticate, taskRouter);
+    app.use('/api/projects/:projectId/discussions', guards.protect, guards.authenticate, discussionRouter);
+    const invites = invitations({ clientOrigin, jwtSecret, ...mail });
+    app.use('/api/projects', guards.protect, guards.authenticate, (req, res, next) => {
+      req.invites = invites;
+      next();
+    }, projectRouter);
+    app.post('/api/invitations/accept', guards.protect, guards.authenticate, rateLimit({
+      windowMs: 15 * 60_000, limit: 40, legacyHeaders: false,
+      handler: (req, res) => sendError(res, 429, 'RATE_LIMITED', 'Try again later.'),
+    }), invites.accept);
     app.use('/api/ai', guards.protect, guards.authenticate, aiRouter(ai));
   }
   app.use((req, res) => sendError(res, 404, 'NOT_FOUND', 'Route not found.'));

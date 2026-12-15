@@ -1,0 +1,124 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import nodemailer from 'nodemailer';
+import { Project } from '../models/Project.js';
+import { sendError } from '../middleware/errors.js';
+
+export const freshInvitation = invitedBy => ({
+  invitedBy, nonce: randomBytes(32).toString('hex'), delivery: 'pending',
+  expiresAt: new Date(Date.now() + 48 * 3600_000),
+});
+
+const escapeHtml = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+
+export function invitations({ clientOrigin, jwtSecret, transport, env = transport ? {} : process.env,
+  apiKey = env.RESEND_API_KEY?.trim(),
+  from = env.RESEND_FROM?.trim() || 'Sprout <onboarding@resend.dev>' }) {
+  const user = env.SMTP_USER?.trim();
+  const pass = env.SMTP_PASS?.replace(/\s/g, '');
+  const smtp = user && pass && nodemailer.createTransport({
+    host: 'smtp.gmail.com', port: 587, secure: false, requireTLS: true,
+    connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 15000,
+    auth: { user, pass },
+  });
+  const sender = smtp ? env.MAIL_FROM?.trim() || `Sprout <${user}>` : from;
+
+  function token(projectId, invite) {
+    const ids = `${projectId}${invite._id}`;
+    const mac = createHmac('sha256', jwtSecret).update(`sprout:project-invite:v1:${ids}:${invite.nonce}`).digest('base64url');
+    return ids + mac;
+  }
+
+  function present(projectId, invite) {
+    const { _id, email, role, expiresAt, delivery, accepted } = invite;
+    const status = accepted ? 'accepted' : expiresAt <= Date.now() ? 'expired' : 'pending';
+    const result = { id: String(_id), email, role, status, expiresAt, delivery };
+    if (status === 'pending') result.link = `${clientOrigin}/join#${token(projectId, invite)}`;
+    return result;
+  }
+
+  // shortcut: per-process sending budget; use a shared store before scaling out.
+  const counts = new Map();
+  let reset = 0;
+  function reserve(req, emails) {
+    if (!emails.length || req.mailReserved) return true; // transaction retry
+    if (Date.now() >= reset) {
+      counts.clear();
+      reset = Date.now() + 15 * 60_000;
+    }
+    const budgets = [[req.user.id, emails.length, 30], [`ip:${req.ip}`, emails.length, 60],
+      ...emails.map(email => [email, 1, 5])];
+    if (budgets.some(([key, n, limit]) => (counts.get(key) ?? 0) + n > limit)) return false;
+    for (const [key, n] of budgets) counts.set(key, (counts.get(key) ?? 0) + n);
+    req.mailReserved = true;
+    return true;
+  }
+
+  async function deliver(projectId, invite, { projectName = 'a Sprout project', adminName = 'A project admin' } = {}) {
+    let delivery = 'failed';
+    const { email, role, link } = present(projectId, invite);
+    if ((smtp || apiKey) && link) {
+      const url = escapeHtml(link);
+      const steps = ['Click Join project.', `Create an account with ${email}, or log in with that address.`,
+        'Select Accept invitation.', 'You’ll see the project and its tasks.'];
+      const message = { from: sender, to: [email], subject: 'Sprout project invitation',
+        text: `Welcome to Sprout! ${adminName} invited you to join ${projectName}.\nRole: ${role} · This link expires in 48 hours.\n\nJoin project: ${link}\n\n${steps.map((step, i) => `${i + 1}. ${step}`).join('\n')}`,
+        html: `<div style="max-width:540px;margin:auto;font:16px/1.5 Arial,sans-serif;color:#14211a;border:1px solid #dce6df;border-radius:12px;overflow-wrap:anywhere">
+          <div style="background:#175c42;color:white;padding:16px 24px;font-size:22px;font-weight:bold;border-radius:12px 12px 0 0">Sprout</div>
+          <div style="padding:24px">
+            <h1 style="margin:0;font-size:24px">Welcome to Sprout!</h1>
+            <p>${escapeHtml(adminName)} invited you to join <strong>${escapeHtml(projectName)}</strong>.</p>
+            <p>Role: <strong>${escapeHtml(role)}</strong> · This link expires in 48 hours.</p>
+            <a href="${url}" style="display:inline-block;padding:12px 24px;background:#175c42;color:white;border-radius:8px;font-weight:bold;text-decoration:none">Join project</a>
+            <h2 style="font-size:18px;margin:24px 0 8px">How to join</h2>
+            <ol style="padding-left:22px">${steps.map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ol>
+            <p style="font-size:14px">If the button doesn’t work, copy this link into your browser:<br>
+              <a href="${url}" style="color:#175c42;word-break:break-all">${url}</a></p>
+          </div>
+        </div>` };
+      try {
+        if (smtp) {
+          const result = await smtp.sendMail(message);
+          if (result.accepted.length) delivery = 'sent';
+        } else {
+          const response = await (transport ?? fetch)('https://api.resend.com/emails', {
+            method: 'POST', signal: AbortSignal.timeout(8000), redirect: 'error',
+            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify(message),
+          });
+          if (response.ok && (await response.json()).id) delivery = 'sent';
+        }
+      } catch { /* Never expose provider diagnostics or credentials. */ }
+    }
+    await Project.updateOne({ _id: projectId, 'invitations.nonce': invite.nonce },
+      { $set: { 'invitations.$.delivery': delivery } });
+  }
+
+  async function accept(req, res) {
+    const value = req.body?.token;
+    const invalid = () => sendError(res, 400, 'BAD_REQUEST', 'Invalid or expired invitation.');
+    if (typeof value !== 'string' || !/^[a-f0-9]{48}[A-Za-z0-9_-]{43}$/.test(value) ||
+        Object.keys(req.body).length !== 1 || Object.keys(req.query).length) return invalid();
+    const projectId = value.slice(0, 24);
+    const id = value.slice(24, 48);
+    const project = await Project.findById(projectId).select('invitations');
+    const invite = project?.invitations.id(id);
+    if (!invite || !timingSafeEqual(Buffer.from(value), Buffer.from(token(projectId, invite))) ||
+        invite.accepted || invite.expiresAt <= Date.now()) return invalid();
+    if (invite.email !== req.user.email) return sendError(res, 403, 'FORBIDDEN', 'Use the invited email address.');
+
+    // Recheck authorization and consume the exact generation in the same roster write.
+    const { modifiedCount } = await Project.updateOne({ _id: projectId,
+      'members.user': { $ne: req.user._id },
+      members: { $elemMatch: { user: invite.invitedBy, role: 'admin' } },
+      invitations: { $elemMatch: { _id: id, nonce: invite.nonce, accepted: false,
+        email: req.user.email, expiresAt: { $gt: new Date() } } },
+    }, { $set: { 'invitations.$[target].accepted': true },
+      $push: { members: { user: req.user._id, role: invite.role } }, $inc: { __v: 1 } },
+    { arrayFilters: [{ 'target._id': invite._id }] });
+    if (!modifiedCount) return invalid();
+    res.json({ success: true, data: { projectId } });
+  }
+
+  return { present, reserve, deliver, accept };
+}

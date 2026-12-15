@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { taskQuery, listTasks, getStats, saveTask, deleteTask, toggleStep, suggest, deadlineInfo, acceptStep } from '../src/dashboard.js';
+import { defaultFilters, taskQuery, listTasks, getStats, saveTask, deleteTask, toggleStep, suggest, deadlineInfo, acceptStep } from '../src/dashboard.js';
 
 const ok = data => Response.json({ success: true, data });
+const parseUrl = url => new URL(url, 'https://sprout.test');
+
+test('fresh task workspaces request the first unfiltered page by deadline', () => {
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(taskQuery(defaultFilters, 'UTC'))), {
+    timezone: 'UTC', sort: 'dueDate', view: 'all', page: '1', limit: '20',
+  });
+});
 
 test('list encodes filters while global stats receive only the same timezone', async t => {
   const zone = 'America/New_York';
@@ -13,7 +20,7 @@ test('list encodes filters while global stats receive only the same timezone', a
   await getStats(zone);
   const [list, stats] = fetch.mock.calls.map(({ arguments: [url, options] }) => {
     assert.equal(options.credentials, 'include');
-    return new URL(url);
+    return parseUrl(url);
   });
   assert.equal(list.pathname, '/api/tasks');
   assert.deepEqual(Object.fromEntries(list.searchParams), { search: 'A&B + C', view: 'overdue',
@@ -22,13 +29,24 @@ test('list encodes filters while global stats receive only the same timezone', a
   assert.deepEqual(Object.fromEntries(stats.searchParams), { timezone: zone });
 });
 
+test('checking and unchecking steps updates task status in both directions', () => {
+  const task = { status: 'todo', steps: [{ title: 'Start', done: false }, { title: 'Finish', done: false }] };
+  const partial = toggleStep(task, 0);
+  assert.equal(partial.status, 'in_progress');
+  const complete = toggleStep(partial, 1);
+  assert.equal(complete.status, 'done');
+  const reopened = toggleStep(complete, 0);
+  assert.equal(reopened.status, 'in_progress');
+  assert.deepEqual(toggleStep(reopened, 1), task);
+});
+
 test('writes fetch fresh CSRF tokens, persist steps by position, and limit AI inputs', async t => {
   const task = { id: 'abcdef012345abcdef012345', title: 'Plan', description: 'Work',
     steps: [{ title: 'Review', done: false }, { title: 'Review', done: false }] };
   const calls = [];
   let tokens = 0;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    const path = new URL(url).pathname;
+    const path = parseUrl(url).pathname;
     calls.push([path, options]);
     if (path === '/api/auth/csrf-token') return ok({ csrfToken: `token${++tokens}` });
     return ok({ provider: 'Mock AI', steps: [{ title: 'Review' }] });
@@ -53,7 +71,7 @@ test('writes fetch fresh CSRF tokens, persist steps by position, and limit AI in
   assert.deepEqual(writes, [
     ['/api/tasks', 'POST', { title: 'Plan' }],
     [item, 'PATCH', { status: 'done' }],
-    [item, 'PATCH', { steps: [{ title: 'Review', done: false }, { title: 'Review', done: true }] }],
+    [item, 'PATCH', { status: 'in_progress', steps: [{ title: 'Review', done: false }, { title: 'Review', done: true }] }],
     [item, 'DELETE', undefined],
     ['/api/ai/description', 'POST', { title: 'Plan', description: 'Work' }],
     ['/api/ai/breakdown', 'POST', { title: 'Plan', description: 'Work' }],
@@ -61,14 +79,14 @@ test('writes fetch fresh CSRF tokens, persist steps by position, and limit AI in
 });
 
 test('breakdown retry previews without writing; only the accepted edit joins saved steps', async t => {
-  const task = { id: 'plan', title: 'Plan', steps: [{ title: 'Start', done: true }] };
+  const task = { id: 'plan', title: 'Plan', status: 'done', steps: [{ title: 'Start', done: true }] };
   const patches = [];
   let attempts = 0;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (url.endsWith('/csrf-token')) return ok({ csrfToken: 'token' });
     if (url.endsWith('/ai/breakdown')) return ok({ provider: 'Gemini', steps: ++attempts === 1 ? [] :
       [{ title: 'Ignore' }, { title: 'Review' }] });
-    patches.push([options.method, new URL(url).pathname, JSON.parse(options.body)]);
+    patches.push([options.method, parseUrl(url).pathname, JSON.parse(options.body)]);
     return ok({});
   });
   await assert.rejects(suggest('breakdown', task), /No usable steps/);
@@ -77,7 +95,7 @@ test('breakdown retry previews without writing; only the accepted edit joins sav
   assert.throws(() => acceptStep(task.steps, '  '), /step title/);
   assert.deepEqual(patches, []);
   await saveTask(task, acceptStep(task.steps, ` ${draft.steps[1].title} notes `));
-  assert.deepEqual(patches, [['PATCH', '/api/tasks/plan', { steps: [
+  assert.deepEqual(patches, [['PATCH', '/api/tasks/plan', { status: 'in_progress', steps: [
     { title: 'Start', done: true }, { title: 'Review notes', done: false } ] }]]);
   assert.equal(task.steps.length, 1);
 });

@@ -43,10 +43,10 @@ test('Atlas: sessions, task CRUD, stats and owner isolation', { skip: process.en
     return result.data;
   }
 
-  async function signIn(email) {
+  async function signIn(email, password = randomUUID()) {
     const client = { cookies: new Map() };
     client.token = (await request(client, 'GET', '/auth/csrf-token', 200)).csrfToken;
-    const credentials = { email, password: randomUUID() };
+    const credentials = { email, password };
     const { user } = await request(client, 'POST', '/auth/register', 201, { name, ...credentials });
     assert.equal(user.email, email);
     await request(client, 'POST', '/auth/logout', 200);
@@ -58,7 +58,8 @@ test('Atlas: sessions, task CRUD, stats and owner isolation', { skip: process.en
   try {
     await request({ cookies: new Map() }, 'GET', '/tasks', 401);
     await request({ cookies: new Map() }, 'GET', '/tasks/stats', 401);
-    const a = await signIn(emails[0]);
+    const password = randomUUID();
+    const a = await signIn(emails[0], password);
     const b = await signIn(emails[1]);
     const payload = { title: 'Plan', description: 'Outline', dueDate: '2028-02-29',
       category: 'Design', priority: 'high', steps: [{ title: 'Draft' }] };
@@ -130,6 +131,16 @@ test('Atlas: sessions, task CRUD, stats and owner isolation', { skip: process.en
       { owner, title: gamma, dueDate: '2028-02-29T16:00:00Z', status: 'in_progress', createdAt: new Date(2000) },
     ]);
     await checkList({}, [gamma, alpha, beta]);
+    const taskStates = async () => (await list({ sort: 'title' })).tasks.map(({ id, status }) => ({ id, status }));
+    const before = await taskStates();
+    assert.deepEqual(before.map(item => item.status), ['todo', 'done', 'in_progress']);
+    await request(a, 'POST', '/auth/logout', 200);
+    await request(a, 'POST', '/auth/login', 401, { email: emails[0], password: randomUUID() });
+    await request(a, 'GET', '/auth/me', 401);
+    await request(a, 'POST', '/auth/login', 200, { email: emails[0], password });
+    assert.equal((await request(a, 'GET', '/auth/me', 200)).user.id, owner.toString());
+    assert.deepEqual(await taskStates(), before);
+    for (const { id } of before) await request(b, 'GET', `/tasks/${id}`, 404);
     // 16:00 UTC is already the next day in Tokyo, after the date-only deadline.
     await checkList({ view: 'all', sort: 'dueDate', timezone: 'Asia/Tokyo' }, [alpha, gamma, beta]);
     await checkList({ sort: 'priority' }, [alpha, gamma, beta]);

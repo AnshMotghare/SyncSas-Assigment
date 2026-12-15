@@ -1,6 +1,38 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss' source(none);
+@config '../tailwind.config.js';
+
+@theme {
+  /* Keep max-w-* on the container scale, not the matching spacing tokens. */
+  --max-width-sm: var(--container-sm);
+  --max-width-md: var(--container-md);
+  --max-width-lg: var(--container-lg);
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --ease-state-change: ease-out;
+  --ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-progress-update: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@utility duration-state-change { @apply duration-150; }
+@utility duration-surface-enter { @apply duration-250; }
+@utility duration-progress-update { @apply duration-400; }
+@utility delay-state-change { @apply delay-0; }
+@utility delay-surface-enter { @apply delay-0; }
+@utility delay-progress-update { @apply delay-0; }
+@utility break-words { overflow-wrap: break-word; }
+
+/* Restore v3 button cursors and keyboard focus in forced-color modes. */
+@layer base {
+  button:not(:disabled), [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
 
 .material-symbols-outlined {
   display: inline-block;

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { acceptStep, deadlineInfo, toggleStep } from '../dashboard';
+import { acceptStep, checklistPatch, deadlineInfo, toggleStep } from '../dashboard';
 import { PRIORITY_META, STATUS_META } from './TaskItem';
 import StepPreview from './StepPreview';
 import TaskLoader from './TaskLoader';
@@ -60,7 +60,7 @@ export default function TaskDetailsPanel({ task, initialBreakdown, saving, sugge
         if (!saving) confirmDelete ? setConfirmDelete(false) : onClose();
       }}>
       <fieldset disabled={saving} className="flex min-h-full min-w-0 flex-col justify-between">
-        <div className="flex flex-col gap-lg break-words p-lg md:p-xl">
+        <div className="flex flex-col gap-lg [overflow-wrap:anywhere] p-md sm:p-lg md:p-xl">
           <header className="flex items-center justify-between gap-sm border-b border-outline-variant pb-md">
             <button className={`${button} md:hidden`} onClick={onClose}><Icon>arrow_back</Icon>Back</button>
             <span className={`${chip} ${status.classes}`}><Icon>{status.icon}</Icon>{status.label}</span>
@@ -99,13 +99,13 @@ export default function TaskDetailsPanel({ task, initialBreakdown, saving, sugge
                     <input className="h-5 w-5 shrink-0 accent-primary" type="checkbox" checked={!!step.done} onChange={() => save(toggleStep(task, i))} />
                     <span className={`min-w-0 ${step.done ? 'text-on-surface-variant line-through' : ''}`}>{step.title}</span>
                   </label>
-                  <button aria-label={`Remove saved step ${i + 1}`} className={button} onClick={() => save({ steps: steps.filter((_, j) => j !== i) })}><Icon>close</Icon></button>
+                  <button aria-label={`Remove saved step ${i + 1}`} className={button} onClick={() => save(checklistPatch(steps.filter((_, j) => j !== i)))}><Icon>close</Icon></button>
                 </li>
               ))}
             </ul>
           </section>
         </div>
-        <footer className="border-t border-outline-variant bg-surface p-lg md:p-xl">
+        <footer className="border-t border-outline-variant bg-surface p-md sm:p-lg md:p-xl">
           {saving && <p role="status">Saving…</p>}
           {error && <p role="alert" className="break-words text-error">{error}</p>}
           {confirmDelete ? (

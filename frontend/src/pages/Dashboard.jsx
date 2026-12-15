@@ -1,28 +1,27 @@
 import { useEffect, useState } from 'react';
-import Sidebar from '../components/Sidebar';
+import { useAuth } from '../context/AuthContext';
+import AppLayout from '../components/AppLayout';
+import Button from '../components/Button';
 import StatCard from '../components/StatCard';
 import TaskItem from '../components/TaskItem';
 import TaskModal from '../components/TaskModal';
 import TaskDetailsPanel from '../components/TaskDetailsPanel';
 import TaskLoader from '../components/TaskLoader';
-import { categories, taskQuery, listTasks, getStats, saveTask, deleteTask, toggleStep, suggest, deadlineInfo } from '../dashboard';
-import { logout } from '../auth';
+import { categories, defaultFilters as defaults, taskQuery, listTasks, getStats, saveTask, deleteTask, toggleStep, suggest, deadlineInfo } from '../dashboard';
 
-const defaults = { status: 'all', priority: 'all', category: 'all', view: 'all', search: '', page: 1, sort: 'dueDate' };
 const RING_CIRCUMFERENCE = 201.06;
 
-export default function Dashboard({ user, onLoggedOut }) {
-  const [loggingOut, setLoggingOut] = useState(false);
-  const [logoutError, setLogoutError] = useState('');
-  const names = user.name.trim().split(/\s+/);
-  const initials = names.slice(0, 2).map(part => [...part][0]).join('').toUpperCase();
+export default function Dashboard({ tasksOnly = false }) {
+  const { user } = useAuth();
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const [filters, setFilters] = useState(defaults);
   const { status: filterStatus, priority: filterPriority, category: filterCategory, view: activeTab, sort: sortBy, page } = filters;
   const [searchQuery, setSearchQuery] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const activeStatFilter = activeTab === 'overdue' ? 'overdue' : filterStatus;
-  const [completedExpanded, setCompletedExpanded] = useState(false);
+  const [completedExpanded, setCompletedExpanded] = useState(true);
   const [showAiCard, setShowAiCard] = useState(true);
   const [openMenuId, setOpenMenuId] = useState(null);
 
@@ -60,12 +59,10 @@ export default function Dashboard({ user, onLoggedOut }) {
       if (page > last) return change({ page: last });
       setResult({ tasks, pagination, stats, query, revision });
     }).catch(err => {
-      if (!current) return;
-      if (err.status === 401) onLoggedOut();
-      else setError(err.message);
+      if (current) setError(err.message);
     });
     return () => { current = false; };
-  }, [query, timezone, revision, page, onLoggedOut]);
+  }, [query, timezone, revision, page]);
 
   const loading = result?.query !== query || result?.revision !== revision;
   const tasks = loading || error ? [] : result.tasks;
@@ -89,26 +86,17 @@ export default function Dashboard({ user, onLoggedOut }) {
     setRevision(n => n + 1);
   }
 
-  async function authenticated(promise) {
-    try { return await promise; }
-    catch (err) {
-      if (err.status === 401) onLoggedOut();
-      throw err;
-    }
-  }
-
   async function mutate(task, payload) {
     setOpenMenuId(null);
     if (!payload && !modal?.details && !window.confirm(`Delete “${task.title}”? This cannot be undone.`)) return;
     setSaving(true);
     try {
-      const data = await authenticated(payload ? saveTask(task, payload) : deleteTask(task));
+      const data = await (payload ? saveTask(task, payload) : deleteTask(task));
       if (modal?.details && payload) {
-        setModal({ ...modal, task: data.task });
-        setResult(prev => ({ ...prev, tasks: prev.tasks.map(row => row.id === task.id ? data.task : row) }));
-        return;
+        setModal(current => current === modal ? { ...current, task: data.task } : current);
+      } else {
+        setModal(null);
       }
-      setModal(null);
       refresh();
     } catch (err) {
       if (modal) throw err;
@@ -131,6 +119,14 @@ export default function Dashboard({ user, onLoggedOut }) {
   }
 
   function handleStatClick(filterKey) {
+    if (filterKey === 'done') {
+      const showingAllDone = filterStatus === 'done' && activeTab === 'all' &&
+        filterPriority === 'all' && filterCategory === 'all' && !filters.search && !searchQuery.trim();
+      setSearchQuery('');
+      setCompletedExpanded(true);
+      change({ ...defaults, sort: sortBy, status: showingAllDone ? 'all' : 'done' });
+      return;
+    }
     const key = activeStatFilter === filterKey ? 'all' : filterKey;
     change(key === 'overdue' ? { view: key, status: 'all' } : { view: 'all', status: key });
   }
@@ -152,70 +148,22 @@ export default function Dashboard({ user, onLoggedOut }) {
     change({ ...defaults, sort: sortBy });
   }
 
-  async function handleLogout() {
-    setLoggingOut(true);
-    setLogoutError('');
-    try {
-      await authenticated(logout());
-      onLoggedOut();
-    } catch (err) {
-      setLogoutError(err.message);
-      setLoggingOut(false);
-    }
-  }
-
-  const logoutButton = (
-    <button type="button" onClick={handleLogout} disabled={loggingOut}
-      aria-label={loggingOut ? 'Logging out…' : 'Log out'}
-      className="flex items-center justify-center lg:justify-start gap-sm min-h-[44px] px-sm lg:px-md rounded-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60">
-      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
-      <span className="md:hidden lg:inline">{loggingOut ? 'Logging out…' : 'Log out'}</span>
-    </button>
-  );
-
   return (
-    <div className="min-h-screen flex flex-col md:flex-row">
-      <Sidebar
-        user={{ ...user, initials }}
-        logoutButton={logoutButton}
+    <>
+      <AppLayout
         openCount={metrics.openCount}
         categories={sidebarCategories}
         selectedCategory={filterCategory}
         onSelectCategory={handleSidebarCategory}
         activeView={activeTab}
         onSelectView={handleMobileNavSelect}
-      />
-
-      {/* Main Content Area */}
-      <main className="flex-1 min-w-0 pb-2xl md:pb-xl">
-        <div className="max-w-6xl mx-auto px-md md:px-lg lg:px-xl py-lg lg:py-xl flex flex-col gap-lg">
-          {/* Mobile Header */}
-          <div className="flex md:hidden items-center justify-between gap-md">
-            <div className="flex items-center gap-sm">
-              <span className="w-[36px] h-[36px] rounded-md bg-primary text-on-primary flex items-center justify-center">
-                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                  eco
-                </span>
-              </span>
-              <span className="font-headline text-title-lg text-on-surface">Sprout</span>
-            </div>
-            <div className="flex items-center gap-sm">
-              <span className="w-[36px] h-[36px] rounded-full bg-primary-container text-on-primary-container flex items-center justify-center font-label text-label-md" title={user.name}>
-                {initials}
-              </span>
-              {logoutButton}
-            </div>
-          </div>
-          {logoutError && (
-            <div role="alert" className="fixed bottom-[80px] right-md left-md z-40 mx-auto max-w-md rounded-md p-md bg-priority-high-container text-on-priority-high-container">
-              Could not log out. {logoutError}{' '}
-              <button className="underline" onClick={() => setLogoutError('')}>Dismiss</button>
-            </div>
-          )}
-
+      >
           {/* Greeting + Progress Ring + Primary CTA */}
           <header className="bg-surface-container-lowest border border-outline-variant rounded-md p-lg shadow-[0_4px_16px_-2px_rgba(20,33,26,0.06)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-lg">
-            <div className="flex items-center gap-lg">
+            {tasksOnly ? (
+              <h1 className="font-headline text-headline-lg text-on-surface">My Tasks</h1>
+            ) : (
+            <div className="flex min-w-0 items-center gap-sm sm:gap-lg">
               {/* Progress Ring */}
               <div
                 className="relative w-[76px] h-[76px] shrink-0 flex items-center justify-center"
@@ -254,32 +202,24 @@ export default function Dashboard({ user, onLoggedOut }) {
               {/* Greeting & Encouraging Message */}
               <div className="flex flex-col gap-xs min-w-0">
                 <h1 className="font-headline text-headline-lg text-on-surface text-balance break-words">
-                  Hello, {names[0]}
+                  {greeting}, {user.name.trim().split(/\s+/, 1)[0]}
                 </h1>
                 <p className="font-body text-body-lg text-on-surface-variant text-pretty">
                   {metrics.openCount} open {metrics.openCount === 1 ? 'task' : 'tasks'},{' '}
                   {metrics.completed ?? '—'} completed
                 </p>
               </div>
-            </div>
-
+            </div>)}
             {/* Primary Action */}
             <div className="flex items-center gap-sm shrink-0">
-              <button
-                type="button"
-                disabled={saving} onClick={() => setModal({ task: null })}
-                className="hidden md:inline-flex items-center justify-center gap-sm min-h-[44px] px-lg py-sm rounded-md bg-primary text-on-primary font-label text-label-lg shadow-sm hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change"
-              >
-                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                  add
-                </span>
-                <span>Add task</span>
-              </button>
+              <Button icon="add" className="w-full md:w-auto shadow-sm" disabled={saving} onClick={() => setModal({ task: null })}>
+                Add task
+              </Button>
             </div>
           </header>
 
           {/* 4 Clickable Stat Cards */}
-          <section
+          {!tasksOnly && <section
             aria-label="Task summary metrics"
             className="grid grid-cols-2 lg:grid-cols-4 gap-md items-stretch"
           >
@@ -316,10 +256,10 @@ export default function Dashboard({ user, onLoggedOut }) {
               selected={activeStatFilter === 'overdue'}
               onClick={() => handleStatClick('overdue')}
             />
-          </section>
+          </section>}
 
           {/* AI Suggestion Card */}
-          {showAiCard && overdueTask && (
+          {!tasksOnly && showAiCard && overdueTask && (
             <section
               aria-label="AI suggestion"
               className="bg-primary-container/50 border border-outline-variant rounded-md p-md lg:p-lg flex flex-col md:flex-row md:items-center justify-between gap-md"
@@ -335,7 +275,7 @@ export default function Dashboard({ user, onLoggedOut }) {
                   overdue. Want to break it into smaller steps?
                 </p>
               </div>
-              <div className="flex items-center gap-sm shrink-0">
+              <div className="flex flex-wrap items-center gap-sm shrink-0">
                 <button
                   type="button"
                   disabled={saving} onClick={() => setModal({ task: overdueTask, details: true, initialBreakdown: true })}
@@ -364,7 +304,7 @@ export default function Dashboard({ user, onLoggedOut }) {
           >
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-md">
               {/* Search Input */}
-              <label className="flex-1 relative flex items-center">
+              <label className="min-w-0 flex-1 relative flex items-center">
                 <span className="sr-only">Search tasks</span>
                 <span
                   aria-hidden="true"
@@ -376,13 +316,13 @@ export default function Dashboard({ user, onLoggedOut }) {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search by title or description…"
+                  placeholder="Search tasks…"
                   className="w-full min-h-[44px] pl-2xl pr-md py-sm rounded-md bg-surface border border-outline-variant text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none transition-colors duration-state-change ease-state-change"
                 />
               </label>
 
               {/* Filters Toggle + Sort */}
-              <div className="flex items-center gap-sm shrink-0">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-sm shrink-0">
                 <button
                   type="button"
                   onClick={() => setFiltersOpen((prev) => !prev)}
@@ -399,7 +339,7 @@ export default function Dashboard({ user, onLoggedOut }) {
                   )}
                 </button>
 
-                <label className="flex items-center gap-sm">
+                <label className="grid">
                   <span className="sr-only">Sort tasks</span>
                   <select
                     aria-label="Sort tasks"
@@ -475,7 +415,7 @@ export default function Dashboard({ user, onLoggedOut }) {
               <div
                 role="tablist"
                 aria-label="Task views"
-                className="inline-flex items-center gap-xs p-xs rounded-md bg-surface-container-low border border-outline-variant self-start overflow-x-auto max-w-full"
+                className="grid grid-cols-2 min-[440px]:flex items-center gap-xs p-xs rounded-md bg-surface-container-low border border-outline-variant min-[440px]:self-start"
               >
                 {[
                   { key: 'all', label: 'All' },
@@ -528,24 +468,11 @@ export default function Dashboard({ user, onLoggedOut }) {
                     Clear your filters or plant a new task to get started.
                   </p>
                 </div>
-                <div className="flex items-center gap-sm">
-                  <button
-                    type="button"
-                    onClick={handleClearFilters}
-                    className="inline-flex items-center justify-center min-h-[44px] px-lg py-sm rounded-md bg-surface-container-lowest text-on-surface border border-outline-variant font-label text-label-lg hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                  >
-                    Clear filters
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving} onClick={() => setModal({ task: null })}
-                    className="inline-flex items-center justify-center gap-sm min-h-[44px] px-lg py-sm rounded-md bg-primary text-on-primary font-label text-label-lg hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                  >
-                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                      add
-                    </span>
-                    <span>{metrics.total ? 'Add task' : 'Add your first task'}</span>
-                  </button>
+                <div className="flex flex-col sm:flex-row items-center gap-sm">
+                  <Button secondary onClick={handleClearFilters}>Clear filters</Button>
+                  <Button icon="add" disabled={saving} onClick={() => setModal({ task: null })}>
+                    {metrics.total ? 'Add task' : 'Add your first task'}
+                  </Button>
                 </div>
               </div>
             ) : (
@@ -598,31 +525,18 @@ export default function Dashboard({ user, onLoggedOut }) {
               </fieldset>
             )}
           </section>
-        </div>
-      </main>
-
-      {/* Mobile Floating Add Button */}
-      <button
-        type="button"
-        aria-label="Add task"
-        disabled={saving} onClick={() => setModal({ task: null })}
-        className="md:hidden fixed right-md bottom-[72px] z-30 w-[56px] h-[56px] rounded-full bg-primary text-on-primary shadow-lg flex items-center justify-center hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-      >
-        <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
-          add
-        </span>
-      </button>
+      </AppLayout>
 
       {modal?.details ? (
         <TaskDetailsPanel task={modal.task} initialBreakdown={modal.initialBreakdown} saving={saving}
           onEdit={() => setModal({ task: modal.task })} onClose={() => setModal(null)}
           onSave={payload => mutate(modal.task, payload)}
-          suggest={() => authenticated(suggest('breakdown', modal.task))} />
+          suggest={() => suggest('breakdown', modal.task)} />
       ) : modal && (
         <TaskModal task={modal.task}
           onClose={() => setModal(null)} onSave={payload => mutate(modal.task, payload)}
-          suggest={(kind, input) => authenticated(suggest(kind, input))} />
+          suggest={suggest} />
       )}
-    </div>
+    </>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { signIn, validateCredentials } from '../auth';
+import { Link } from 'react-router';
+import { validateCredentials } from '../auth';
+import { useAuth } from '../context/AuthContext';
 
 function StrengthHint({ password }) {
   let score = password.length >= 4 ? 1 : 0;
@@ -51,10 +52,11 @@ function Field({ name, label, error, type = 'text', autoComplete = name, ...prop
   );
 }
 
-export default function AuthPage({ register, onSignedIn }) {
+export default function AuthPage({ register, invitation }) {
+  const { signIn, pending } = useAuth();
   const [errors, setErrors] = useState({});
-  const [pending, setPending] = useState(false);
   const action = register ? 'Create account' : 'Log in';
+  const alternate = invitation ? (register ? '/join/login' : '/join/register') + invitation : register ? '/login' : '/register';
 
   async function submit(event) {
     event.preventDefault();
@@ -70,32 +72,31 @@ export default function AuthPage({ register, onSignedIn }) {
       form.elements.namedItem(first).focus();
       return;
     }
-    setPending(true);
     try {
-      onSignedIn(await signIn(credentials));
+      await signIn(credentials);
     } catch (err) {
       setErrors({ form: err.message });
-      setPending(false);
     }
   }
 
   return (
     <main className="min-h-screen flex items-center justify-center px-md py-xl">
-      <div className="w-full max-w-md flex flex-col gap-lg">
+      <div className="w-full min-w-0 max-w-md flex flex-col gap-md sm:gap-lg [overflow-wrap:anywhere]">
         <header className="flex flex-col items-center text-center gap-sm">
           <div className="w-[48px] h-[48px] rounded-md bg-primary text-on-primary flex items-center justify-center shadow-sm">
             <span className="material-symbols-outlined text-[24px]" aria-hidden="true">eco</span>
           </div>
           <h1 className="font-headline text-headline-lg text-balance">{register ? 'Create your Sprout account' : 'Welcome back to Sprout'}</h1>
           <p className="text-body-md text-on-surface-variant text-pretty">
-            {register ? 'Plan calmly and turn big goals into clear, doable steps.' : 'Pick up right where you left off.'}
+            {invitation ? 'Use the invited email address to review your project invitation.'
+              : register ? 'Plan calmly and turn big goals into clear, doable steps.' : 'Pick up right where you left off.'}
           </p>
         </header>
         <form noValidate method="post" aria-label={action} onSubmit={submit}
           onChange={e => setErrors({ ...errors, form: undefined,
             confirmPassword: e.target.name === 'password' ? undefined : errors.confirmPassword,
             [e.target.name]: undefined })}
-          className="bg-surface-container-lowest border border-outline-variant rounded-md p-lg md:p-xl shadow-[0_4px_16px_-2px_rgba(20,33,26,0.06)]">
+          className="bg-surface-container-lowest border border-outline-variant rounded-md p-md sm:p-lg md:p-xl shadow-[0_4px_16px_-2px_rgba(20,33,26,0.06)]">
           <fieldset disabled={pending} className="flex flex-col gap-md min-w-0">
             {register && <Field label="Full name" name="name" placeholder="Maya Lin" error={errors.name} />}
             <Field label="Email address" name="email" type="email" placeholder="maya@sprout.app" error={errors.email} />
@@ -112,7 +113,7 @@ export default function AuthPage({ register, onSignedIn }) {
         </form>
         <p className="text-center text-body-md text-on-surface-variant">
           {register ? 'Already have an account?' : 'New to Sprout?'}{' '}
-          <Link to={register ? '/login' : '/register'} aria-disabled={pending} onClick={e => { if (pending) e.preventDefault(); }}
+          <Link to={alternate} replace={!!invitation} aria-disabled={pending} onClick={e => { if (pending) e.preventDefault(); }}
             className="font-label text-label-lg text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary rounded-sm px-xs">
             {register ? 'Log in' : 'Create an account'}
           </Link>

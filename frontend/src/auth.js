@@ -1,31 +1,4 @@
-const base = 'http://localhost:5000/api';
-
-export async function request(path, options) {
-  let response;
-  try {
-    response = await fetch(`${base}/${path}`, { credentials: 'include', ...options });
-  } catch {
-    throw new Error('Cannot reach Sprout. Check your connection and try again.');
-  }
-  if (response.status === 401 && (path === 'auth/me' || path === 'auth/logout')) return null;
-  const result = await response.json().catch(() => null);
-  if (!response.ok || result?.success !== true) {
-    const error = new Error(result?.error?.message || 'Request failed. Please try again.');
-    error.status = response.status;
-    throw error;
-  }
-  return result.data;
-}
-
-export async function write(path, body, method = 'POST') {
-  const token = await request('auth/csrf-token');
-  if (!token?.csrfToken) throw new Error('Missing security token. Please retry.');
-  return request(path, {
-    method,
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token.csrfToken },
-    body: JSON.stringify(body),
-  });
-}
+import { request, write } from './services/api.js';
 
 function readUser(data) {
   const user = data?.user;

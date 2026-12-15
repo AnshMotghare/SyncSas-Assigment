@@ -1,10 +1,17 @@
 import { Task } from '../models/Task.js';
+import { Project } from '../models/Project.js';
 import { sendError } from '../middleware/errors.js';
 import { categories, parseTaskQuery, priorities } from '../validators/tasks.js';
 
-const publicTask = ({ _id, id = String(_id), title, description, status, priority, category, dueDate, steps, createdAt, updatedAt }) =>
-  ({ id, title, description, status, priority, category, dueDate, steps, createdAt, updatedAt });
-const owned = req => ({ owner: req.user._id, _id: req.params.id });
+export const publicTask = ({ _id, id = String(_id), title, description, status, priority, category, dueDate, steps, createdAt, updatedAt, projectId, owner }) =>
+  ({ id, title, description, status, priority, category, dueDate, steps, createdAt, updatedAt,
+    ...(projectId && { projectId: String(projectId), assigneeId: String(owner) }) });
+async function owned(req) {
+  const owner = req.user._id;
+  const projects = await Project.distinct('_id', { 'members.user': owner });
+  // Null also matches personal tasks with no projectId field.
+  return { owner, projectId: { $in: [null, ...projects] }, ...(req.params.id && { _id: req.params.id }) };
+}
 export const notFound = res => sendError(res, 404, 'NOT_FOUND', 'Task not found.');
 
 function respond(res, task, status = 200) {
@@ -39,7 +46,7 @@ export async function taskStats(req, res) {
 
   const count = condition => ({ $sum: { $cond: [condition, 1, 0] } });
   const [row = {}] = await Task.aggregate([
-    { $match: { owner: req.user._id } },
+    { $match: await owned(req) },
     { $set: { deadline: deadline(query.timezone) } },
     { $group: {
       _id: null, total: { $sum: 1 },
@@ -60,7 +67,7 @@ export async function listTasks(req, res) {
   const query = parseTaskQuery(req.query);
   if (!query) return sendError(res, 400, 'BAD_REQUEST', 'Invalid task query.');
   const { page, limit, sort, view, timezone, search } = query;
-  const match = { owner: req.user._id };
+  const match = await owned(req);
   for (const field of ['status', 'priority', 'category']) {
     if (query[field]) match[field] = query[field];
   }
@@ -103,17 +110,17 @@ export async function listTasks(req, res) {
 }
 
 export async function getTask(req, res) {
-  respond(res, await Task.findOne(owned(req)));
+  respond(res, await Task.findOne(await owned(req)));
 }
 
 export async function updateTask(req, res) {
-  respond(res, await Task.findOneAndUpdate(owned(req), { $set: req.body }, {
+  respond(res, await Task.findOneAndUpdate(await owned(req), { $set: req.body }, {
     returnDocument: 'after', runValidators: true,
   }));
 }
 
 export async function deleteTask(req, res) {
-  const result = await Task.deleteOne(owned(req));
+  const result = await Task.deleteOne(await owned(req));
   if (!result.deletedCount) return notFound(res);
   res.json({ success: true, data: null });
 }

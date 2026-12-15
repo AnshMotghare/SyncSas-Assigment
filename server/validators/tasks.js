@@ -55,10 +55,15 @@ export function parseTaskQuery(query) {
     sort: !query.sort || query.sort === 'deadline' ? 'dueDate' : query.sort };
 }
 
+export function validTask(body, method, project = false) {
+  return object(body) && Object.keys(body).length > 0 && (method !== 'POST' || Object.hasOwn(body, 'title')) &&
+    Object.entries(body).every(([key, value]) => project && key === 'assigneeId'
+      ? typeof value === 'string' && /^[a-f\d]{24}$/i.test(value)
+      : Object.hasOwn(fields, key) && fields[key](value));
+}
+
 export function validateTask(req, res, next) {
-  const body = req.body;
-  if (!object(body) || !Object.keys(body).length || (req.method === 'POST' && !Object.hasOwn(body, 'title')) ||
-      !Object.entries(body).every(([key, value]) => Object.hasOwn(fields, key) && fields[key](value))) {
+  if (!validTask(req.body, req.method)) {
     return sendError(res, 400, 'BAD_REQUEST', 'Invalid task fields.');
   }
   next();

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import TaskLoader from './TaskLoader';
 import StepPreview from './StepPreview';
-import { acceptStep } from '../dashboard';
+import { acceptStep, checklistPatch } from '../dashboard';
 
 const field = 'flex min-w-0 flex-col gap-xs font-label text-label-md';
 const input = 'min-h-[44px] min-w-0 rounded-md border border-outline-variant bg-surface-container-lowest px-md py-sm font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/20';
@@ -13,11 +13,16 @@ function localDeadline(value) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16).split('T');
 }
 
-export default function TaskModal({ task, onClose, onSave, suggest }) {
+export default function TaskModal({ task, onClose, onSave, suggest, assignees, defaultAssignee, defaultCategory = 'Personal' }) {
   const dialog = useRef(null);
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
-  const [steps, setSteps] = useState(task?.steps ?? []);
+  const originalSteps = task?.steps ?? [];
+  const [steps, setSteps] = useState(originalSteps);
+  const [manualStatus, setManualStatus] = useState(task?.status ?? 'todo');
+  const progressChanged = steps.length !== originalSteps.length ||
+    steps.some((step, i) => !!step.done !== !!originalSteps[i].done);
+  const status = progressChanged ? checklistPatch(steps).status : manualStatus;
   const [ai, setAi] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -56,7 +61,7 @@ export default function TaskModal({ task, onClose, onSave, suggest }) {
   async function save(event) {
     event.preventDefault();
     if (saving) return;
-    const { date, time, priority, category, status } = Object.fromEntries(new FormData(event.currentTarget));
+    const { date, time, priority, category, assigneeId } = Object.fromEntries(new FormData(event.currentTarget));
     if (time && !date) return setError('Choose a deadline or clear the due time.');
     let dueDate = date || null;
     if (time) {
@@ -73,6 +78,7 @@ export default function TaskModal({ task, onClose, onSave, suggest }) {
     setSaving(true);
     try {
       await onSave({ title: title.trim(), description, priority, category, status, dueDate,
+        ...(assigneeId && assigneeId !== task?.assigneeId ? { assigneeId } : {}),
         steps: steps.map(step => ({ title: step.title.trim(), done: step.done ?? false })) });
     } catch (err) {
       setError(err?.message || 'Could not save the task. Please try again.');
@@ -93,7 +99,7 @@ export default function TaskModal({ task, onClose, onSave, suggest }) {
     <dialog ref={dialog} aria-labelledby="task-modal-title" onCancel={event => {
       event.preventDefault();
       if (!saving) onClose();
-    }} className="m-auto h-dvh max-h-dvh w-full max-w-none overflow-y-auto bg-surface-container-lowest p-lg font-body text-on-surface shadow-xl backdrop:bg-on-surface/40 md:h-auto md:max-h-[92dvh] md:max-w-lg md:rounded-md md:border md:border-outline-variant md:p-xl">
+      }} className="m-auto h-dvh max-h-dvh w-full max-w-none overflow-y-auto overscroll-contain bg-surface-container-lowest p-md sm:p-lg font-body text-on-surface shadow-xl backdrop:bg-on-surface/40 md:h-auto md:max-h-[92dvh] md:w-[min(42rem,92vw)] md:max-w-[min(42rem,92vw)] md:rounded-md md:border md:border-outline-variant md:p-xl">
       <form onSubmit={save}>
         <fieldset disabled={saving} className="flex min-w-0 flex-col gap-md">
           <header className="flex items-center justify-between gap-md">
@@ -137,14 +143,14 @@ export default function TaskModal({ task, onClose, onSave, suggest }) {
             </section>
           )}
 
-          <div className="grid gap-md md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-md md:grid-cols-2">
             <label className={field}>Priority
               <select name="priority" className={input} defaultValue={task?.priority ?? 'medium'}>
                 <option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
               </select>
             </label>
             <label className={field}>Status
-              <select name="status" className={input} defaultValue={task?.status ?? 'todo'}>
+              <select name="status" className={input} value={status} disabled={progressChanged} onChange={e => setManualStatus(e.target.value)}>
                 <option value="todo">To Do</option><option value="in_progress">In Progress</option><option value="done">Done</option>
               </select>
             </label>
@@ -155,11 +161,18 @@ export default function TaskModal({ task, onClose, onSave, suggest }) {
               <input type="time" name="time" className={input} defaultValue={initialTime} />
             </label>
           </div>
-          <label className={field}>Category
-            <select name="category" className={input} defaultValue={task?.category ?? 'Personal'}>
-              {['Product', 'Design', 'Engineering', 'Personal'].map(category => <option key={category}>{category}</option>)}
-            </select>
-          </label>
+          <div className="grid grid-cols-1 gap-md md:grid-cols-2">
+            {assignees && <label className={field}>Assignee
+              <select name="assigneeId" required className={input} defaultValue={task?.assigneeId ?? defaultAssignee}>
+                {assignees.map(member => <option key={member.id} value={member.id}>{member.name} ({member.email})</option>)}
+              </select>
+            </label>}
+            <label className={field}>Category
+              <select name="category" className={input} defaultValue={task?.category ?? defaultCategory}>
+                {['Product', 'Design', 'Engineering', 'Personal'].map(category => <option key={category}>{category}</option>)}
+              </select>
+            </label>
+          </div>
 
           <section aria-label="Steps" className={field}>
             <div className="flex flex-wrap items-center justify-between gap-sm">

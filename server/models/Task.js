@@ -4,6 +4,7 @@ import { categories, priorities, statuses, validDueDate } from '../validators/ta
 const title = { type: String, required: true, trim: true };
 const schema = new mongoose.Schema({
   owner: { type: mongoose.Schema.Types.ObjectId, required: true, immutable: true, index: true },
+  projectId: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', index: true, sparse: true },
   title,
   description: { type: String, default: '' },
   status: { type: String, enum: statuses, default: 'todo' },
