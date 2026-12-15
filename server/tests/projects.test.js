@@ -42,6 +42,9 @@ test('Gmail takes priority and SMTP failure never retries through Resend', async
   await service.deliver('project', invite);
   assert.deepEqual(update.mock.calls.map(call => call.arguments[1].$set['invitations.$.delivery']), ['sent', 'failed']);
   assert.equal(resend.mock.callCount(), 0);
+  resend.mock.mockImplementation(async () => Response.json({ id: 'welcome' }));
+  assert.equal(await service.welcome({ name: 'Ada <admin>', email: 'ada@example.org' }), true);
+  assert.equal(resend.mock.callCount(), 1);
 });
 
 test('Live projects: creation, sessions, membership and counts', { skip: process.env.LIVE_PROJECTS !== '1' }, async t => {
