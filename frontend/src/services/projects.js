@@ -11,11 +11,16 @@ export async function getProject(id) {
 export async function listProjectTasks(id) {
   return (await request(`projects/${encodeURIComponent(id)}/tasks`)).tasks;
 }
+export async function listTaskRequests(id) {
+  return (await request(`projects/${encodeURIComponent(id)}/task-requests`)).requests;
+}
 
 export const saveProjectTask = (id, task, payload) => task
   ? write(`projects/${id}/tasks/${task.id}`, payload, 'PATCH')
   : write(`projects/${id}/tasks`, payload);
 export const deleteProjectTask = (id, taskId) => write(`projects/${id}/tasks/${taskId}`, undefined, 'DELETE');
+export const createTaskRequest = (id, payload) => write(`projects/${encodeURIComponent(id)}/task-requests`, payload);
+export const reviewTaskRequest = (id, requestId, status) => write(`projects/${encodeURIComponent(id)}/task-requests/${requestId}`, { status }, 'PATCH');
 export const addMember = (id, email, role) => write(`projects/${id}/members`, { email: email.trim(), role });
 export const resendInvitation = (id, inviteId) => write(`projects/${id}/invitations/${inviteId}/resend`);
 export const cancelInvitation = (id, inviteId) => write(`projects/${id}/invitations/${inviteId}`, undefined, 'DELETE');

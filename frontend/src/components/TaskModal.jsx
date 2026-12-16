@@ -129,7 +129,7 @@ export default function TaskModal({ task, onClose, onSave, suggest, assignees, d
               {ai.loading && <TaskLoader>Generating {ai.kind === 'description' ? 'description' : 'steps'}…</TaskLoader>}
               {ai.error && <p role="alert" className="text-error">{ai.error}</p>}
               {ai.data && <>
-                <strong>Suggested by {ai.data.provider}</strong>
+                <strong>Suggested by Sprout AI</strong>
                 {ai.kind === 'description' ? <p className="whitespace-pre-wrap">{ai.data.description}</p> : (
                   <StepPreview steps={ai.data.steps} onDismiss={() => setAi(null)}
                     onAccept={title => { setSteps(acceptStep(steps, title).steps); return true; }} />

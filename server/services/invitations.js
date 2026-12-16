@@ -54,6 +54,16 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
     return true;
   }
 
+  async function sendResend(message) {
+    if (!apiKey) return false;
+    const response = await (transport ?? fetch)('https://api.resend.com/emails', {
+      method: 'POST', signal: AbortSignal.timeout(8000), redirect: 'error',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(message),
+    });
+    return response.ok && Boolean((await response.json()).id);
+  }
+
   async function deliver(projectId, invite, { projectName = 'a Sprout project', adminName = 'A project admin' } = {}) {
     let delivery = 'failed';
     const { email, role, link } = present(projectId, invite);
@@ -80,15 +90,12 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
         if (smtp) {
           const result = await smtp.sendMail(message);
           if (result.accepted.length) delivery = 'sent';
-        } else {
-          const response = await (transport ?? fetch)('https://api.resend.com/emails', {
-            method: 'POST', signal: AbortSignal.timeout(8000), redirect: 'error',
-            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify(message),
-          });
-          if (response.ok && (await response.json()).id) delivery = 'sent';
+        } else if (await sendResend(message)) delivery = 'sent';
+      } catch {
+        if (smtp) {
+          try { if (await sendResend(message)) delivery = 'sent'; } catch { /* Keep failed state. */ }
         }
-      } catch { /* Never expose provider diagnostics or credentials. */ }
+      }
     }
     await Project.updateOne({ _id: projectId, 'invitations.nonce': invite.nonce },
       { $set: { 'invitations.$.delivery': delivery } });
@@ -108,19 +115,10 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
           <p style="font-size:14px">If the button doesn’t work, open this link:<br><a href="${url}" style="color:#175c42;word-break:break-all">${url}</a></p>
         </div>
       </div>` };
-    async function resend() {
-      if (!apiKey) return false;
-      const response = await (transport ?? fetch)('https://api.resend.com/emails', {
-        method: 'POST', signal: AbortSignal.timeout(8000), redirect: 'error',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(message),
-      });
-      return response.ok && Boolean((await response.json()).id);
-    }
     if (smtp) {
       try { return Boolean((await smtp.sendMail(message)).accepted.length); } catch { /* Try Resend below. */ }
     }
-    try { return await resend(); } catch { return false; }
+    try { return await sendResend(message); } catch { return false; }
   }
 
   async function accept(req, res) {

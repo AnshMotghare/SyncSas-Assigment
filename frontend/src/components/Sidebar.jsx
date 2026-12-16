@@ -144,32 +144,6 @@ export function MobileNav({ activeView = 'all', onSelectView }) {
           </NavLink>
         ))}
 
-        {onSelectView && <>
-        <button
-          type="button"
-          onClick={() => onSelectView?.('today')}
-          aria-pressed={activeView === 'today'}
-          className={`flex flex-col items-center justify-center min-w-[44px] min-h-[44px] font-label text-label-md ${
-            activeView === 'today' ? 'text-primary' : 'text-on-surface-variant'
-          }`}
-        >
-          <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
-            today
-          </span>
-          <span>Today</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onSelectView?.('ai-planner')}
-          className="flex flex-col items-center justify-center min-w-[44px] min-h-[44px] text-on-surface-variant font-label text-label-md"
-        >
-          <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
-            auto_awesome
-          </span>
-          <span>AI Planner</span>
-        </button>
-        </>}
       </nav>
   );
 }

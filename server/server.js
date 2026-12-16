@@ -5,6 +5,7 @@ import { readConfig } from './config/env.js';
 import { User } from './models/User.js';
 import { Task } from './models/Task.js';
 import { Project } from './models/Project.js';
+import { TaskRequest } from './models/TaskRequest.js';
 
 const { port, mongoUri, clientOrigin, jwtSecret, production } = readConfig(process.env);
 if (!jwtSecret) throw new Error('JWT_SECRET is required');
@@ -15,6 +16,7 @@ try {
   await User.createIndexes();
   await Task.createIndexes();
   await Project.createIndexes();
+  await TaskRequest.createIndexes();
   await once(app.listen(port), 'listening');
   console.log(`Sprout listening on port ${port}`);
 } catch {

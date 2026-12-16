@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { sendError } from '../middleware/errors.js';
 import { Project } from '../models/Project.js';
 import { Task } from '../models/Task.js';
+import { TaskRequest } from '../models/TaskRequest.js';
 import { User, signupEmail } from '../models/User.js';
 import { categories, validTask } from '../validators/tasks.js';
 import { publicTask } from '../controllers/tasks.js';
@@ -79,6 +80,7 @@ const forbidden = [403, 'FORBIDDEN', 'Insufficient project permissions.'];
 const limited = [429, 'RATE_LIMITED', 'Try again later.'];
 const invalidMember = [400, 'BAD_REQUEST', 'Invalid member fields.'];
 const invalidTask = [400, 'BAD_REQUEST', 'Invalid task fields.'];
+const invalidRequest = [400, 'BAD_REQUEST', 'Invalid task request fields.'];
 const scope = req => ({ _id: req.params.id, 'members.user': req.user._id });
 
 function mutate(change) {
@@ -168,9 +170,63 @@ projectRouter.get('/:id/tasks', async (req, res) => {
   res.json({ success: true, data: { tasks: tasks.map(publicTask) } });
 });
 
+const publicRequest = ({ _id, projectId, requester, title, description, priority, category, status, createdAt, reviewedAt }) => ({
+  id: String(_id), projectId: String(projectId), requester: requester?.name ?? 'Project member',
+  requesterId: String(requester?._id ?? requester), title, description, priority, category, status, createdAt, reviewedAt,
+});
+
+projectRouter.get('/:id/task-requests', async (req, res) => {
+  if (!/^[a-f\d]{24}$/i.test(req.params.id)) return notFound(res);
+  const project = await Project.findOne(scope(req)).lean();
+  if (!project) return notFound(res);
+  const admin = project.members.some(member => member.user.equals(req.user._id) && member.role === 'admin');
+  const filter = { projectId: project._id, ...(admin ? {} : { requester: req.user._id }) };
+  const requests = await TaskRequest.find(filter).sort({ createdAt: -1 }).populate('requester', 'name').lean();
+  res.json({ success: true, data: { requests: requests.map(publicRequest) } });
+});
+
+projectRouter.post('/:id/task-requests', async (req, res) => {
+  if (!/^[a-f\d]{24}$/i.test(req.params.id)) return notFound(res);
+  const project = await Project.exists(scope(req));
+  if (!project) return notFound(res);
+  const { title, description = '', priority = 'medium', category = 'Personal' } = req.body ?? {};
+  if (!text(title, 200) || !title.trim() || !text(description, 2000) ||
+      !['low', 'medium', 'high'].includes(priority) || !categories.includes(category) ||
+      !Object.keys(req.body ?? {}).every(key => ['title', 'description', 'priority', 'category'].includes(key))) return sendError(res, ...invalidRequest);
+  const request = await TaskRequest.create({ projectId: req.params.id, requester: req.user._id,
+    title: title.trim(), description: description.trim(), priority, category });
+  res.status(201).json({ success: true, data: { request: publicRequest(request) } });
+});
+
+projectRouter.patch('/:id/task-requests/:requestId', async (req, res) => {
+  if (!/^[a-f\d]{24}$/i.test(req.params.id) || !/^[a-f\d]{24}$/i.test(req.params.requestId)) return notFound(res);
+  const result = await Project.db.transaction(async session => {
+    const project = await Project.findOne(scope(req)).session(session);
+    if (!project) return [404, 'NOT_FOUND', 'Project not found.'];
+    if (!project.members.some(member => member.user.equals(req.user._id) && member.role === 'admin')) return forbidden;
+    if (!Object.keys(req.body ?? {}).every(key => key === 'status') ||
+        !['approved', 'rejected'].includes(req.body?.status)) return invalidRequest;
+    const request = await TaskRequest.findOne({ _id: req.params.requestId, projectId: project._id, status: 'pending' }).session(session);
+    if (!request) return [404, 'NOT_FOUND', 'Task request not found.'];
+    request.status = req.body.status;
+    request.reviewedBy = req.user._id;
+    request.reviewedAt = new Date();
+    let task;
+    if (request.status === 'approved') {
+      task = await new Task({ owner: request.requester, projectId: project._id, title: request.title,
+        description: request.description, priority: request.priority, category: request.category }).save({ session });
+    }
+    await request.save({ session });
+    return { request: publicRequest(request), ...(task && { task: publicTask(task) }) };
+  });
+  if (Array.isArray(result)) return sendError(res, ...result);
+  res.json({ success: true, data: result });
+});
+
 const changeTask = mutate(async (req, project, admin, session) => {
   const creating = req.method === 'POST';
   const removing = req.method === 'DELETE';
+  if (!admin && (creating || removing)) return forbidden;
   if (!removing && !validTask(req.body, req.method, true)) return invalidTask;
   const { assigneeId, ...fields } = removing ? {} : req.body;
   if (assigneeId !== undefined) {
@@ -190,6 +246,7 @@ const changeTask = mutate(async (req, project, admin, session) => {
     task = await Task.findOne(filter).session(session);
     if (!task) return missing;
     if (!admin && !task.owner.equals(req.user._id)) return forbidden;
+    if (!admin && !Object.keys(fields).every(key => key === 'status' || key === 'steps')) return forbidden;
     if (removing) await task.deleteOne({ session });
     else task = await Task.findOneAndUpdate(filter, { $set: fields }, {
       session, returnDocument: 'after', runValidators: true, overwriteImmutable: !!fields.owner,

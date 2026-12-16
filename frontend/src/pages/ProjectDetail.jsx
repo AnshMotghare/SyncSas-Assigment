@@ -8,9 +8,10 @@ import { PRIORITY_META, STATUS_META } from '../components/TaskItem';
 import Discussions from '../components/discussions/Discussions';
 import { useAuth } from '../context/AuthContext';
 import { deadlineInfo, suggest, toggleStep } from '../dashboard';
-import { getProject, listProjectTasks, saveProjectTask, deleteProjectTask, addMember, changeRole, removeMember, resendInvitation, cancelInvitation } from '../services/projects';
+import { getProject, listProjectTasks, listTaskRequests, saveProjectTask, deleteProjectTask, createTaskRequest, reviewTaskRequest, addMember, changeRole, removeMember, resendInvitation, cancelInvitation } from '../services/projects';
 
 const panel = 'rounded-md border border-outline-variant bg-surface-container-lowest p-md shadow-sm wrap-anywhere';
+const alertPanel = 'rounded-[2px] border border-outline-variant bg-surface-container-lowest p-md shadow-sm wrap-anywhere';
 const input = 'min-h-11 min-w-0 max-w-full rounded-md border-outline-variant bg-surface text-body-md focus:border-primary focus:ring-primary';
 const field = 'flex min-w-0 flex-col gap-xs text-label-md text-on-surface-variant';
 const tabs = ['tasks', 'members', 'discussions'];
@@ -36,8 +37,8 @@ function Project({ id, tab }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getProject(id), tab === 'tasks' ? listProjectTasks(id) : null])
-      .then(([project, tasks]) => { if (active) setData({ tab, revision, project, tasks }); })
+    Promise.all([getProject(id), tab === 'tasks' ? listProjectTasks(id) : null, listTaskRequests(id)])
+      .then(([project, tasks, requests]) => { if (active) setData({ tab, revision, project, tasks, requests }); })
       .catch(err => { if (active) setData({ tab, revision, error: err.message }); });
     return () => { active = false; };
   }, [id, tab, revision]);
@@ -88,7 +89,8 @@ function Project({ id, tab }) {
             {members.slice(0, 3).map(member => <Avatar key={member.id} name={member.name} />)}
             {members.length > 3 && <span className="grid min-w-9 place-items-center rounded-full bg-surface-container-low">+{members.length - 3}</span>}
           </div>
-          <Button icon="add" disabled={saving} onClick={() => setModal({ task: null })}>Add task</Button>
+           {admin ? <Button icon="add" disabled={saving} onClick={() => setModal({ task: null })}>Add task</Button>
+             : <Button icon="add" disabled={saving} onClick={() => setModal({ request: true })}>Request task</Button>}
         </div>
       </div>
       <div className="text-label-md text-on-surface-variant">
@@ -104,11 +106,17 @@ function Project({ id, tab }) {
         {name}{counts[name] != null && <span className="rounded-full bg-surface-container-low px-sm py-xs text-label-md">{counts[name]}</span>}
       </Link>)}
     </nav>
-    {error && <div role="alert" className={`${panel} text-error`}>{error} <button className="underline" onClick={refresh}>Reload</button></div>}
-    {tab === 'tasks' && <Tasks project={project} tasks={tasks} me={me} admin={admin} saving={saving} mutate={mutate} edit={task => setModal({ task })} />}
+    {error && <div role="alert" className={`${alertPanel} text-error`}>{error} <button className="underline" onClick={refresh}>Reload</button></div>}
+    {tab === 'tasks' && <>
+      <TaskRequests requests={data.requests ?? []} admin={admin} saving={saving}
+        review={requestId => mutate(() => reviewTaskRequest(project.id, requestId, 'approved'))}
+        reject={requestId => mutate(() => reviewTaskRequest(project.id, requestId, 'rejected'))} />
+      <Tasks project={project} tasks={tasks} me={me} admin={admin} saving={saving} mutate={mutate} edit={task => setModal({ task })} />
+    </>}
     {tab === 'members' && <Members project={project} admin={admin} saving={saving} mutate={mutate} />}
     {tab === 'discussions' && <Discussions key={id} projectId={id} />}
-    {modal && <TaskModal task={modal.task} suggest={suggest} defaultCategory={project.category}
+    {modal?.request ? <TaskRequestModal saving={saving} onClose={() => setModal(null)}
+      onSave={payload => mutate(() => createTaskRequest(project.id, payload), true)} /> : modal && <TaskModal task={modal.task} suggest={suggest} defaultCategory={project.category}
       assignees={admin ? members : undefined} defaultAssignee={me?.id} onClose={() => setModal(null)}
       onSave={payload => mutate(() => saveProjectTask(project.id, modal.task, payload), true)} />}
   </>;
@@ -136,7 +144,8 @@ function Tasks({ project, tasks, me, admin, saving, mutate, edit }) {
     </div>
     {!visible.length && <p className={`${panel} text-center text-title-lg`}>{tasks.length ? 'No matching tasks' : 'No tasks yet. Add a task to get started.'}</p>}
     {visible.map(task => {
-      const editable = admin || (me && me.id === task.assigneeId);
+      const editable = admin;
+      const canProgress = admin || (me && me.id === task.assigneeId);
       const done = task.status === 'done';
       const deadline = deadlineInfo(task);
       const assignee = people.get(task.assigneeId);
@@ -144,7 +153,7 @@ function Tasks({ project, tasks, me, admin, saving, mutate, edit }) {
       return <article key={task.id} className={`${panel} hover:border-primary/60`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-md">
           <div className="flex items-start gap-md min-w-0">
-            <input type="checkbox" checked={done} disabled={!editable || saving} aria-label={`Mark ${task.title} as ${done ? 'open' : 'done'}`}
+            <input type="checkbox" checked={done} disabled={!canProgress || saving} aria-label={`Mark ${task.title} as ${done ? 'open' : 'done'}`}
               className="mt-xs size-6 shrink-0 rounded-sm text-primary" onChange={() => patch({ status: done ? 'in_progress' : 'done' })} />
             <div className="min-w-0 space-y-xs">
               <h2 className={`text-title-md ${done ? 'line-through text-on-surface-variant' : ''}`}>
@@ -169,13 +178,72 @@ function Tasks({ project, tasks, me, admin, saving, mutate, edit }) {
         {(task.description || !!task.steps?.length) && <details className="mt-sm text-body-md">
           <summary className="cursor-pointer text-primary">Details {task.steps?.length > 0 && `· ${task.steps.filter(step => step.done).length}/${task.steps.length} steps`}</summary>
           <p className="whitespace-pre-wrap">{task.description}</p>
-          {task.steps?.map((step, index) => <label key={index} className="flex items-center gap-sm min-h-11">
-            <input type="checkbox" checked={!!step.done} disabled={!editable || saving} onChange={() => patch(toggleStep(task, index))} />{step.title}
+           {task.steps?.map((step, index) => <label key={index} className="flex items-center gap-sm min-h-11">
+             <input type="checkbox" checked={!!step.done} disabled={!canProgress || saving} onChange={() => patch(toggleStep(task, index))} />{step.title}
           </label>)}
         </details>}
       </article>;
     })}
   </section>;
+}
+
+function TaskRequests({ requests, admin, saving, review, reject }) {
+  if (!requests.length) return null;
+  return <section aria-label="Task requests" className={`${panel} space-y-sm`}>
+    <h2 className="text-title-lg">Task requests ({requests.length})</h2>
+    {requests.map(item => <article key={item.id} className="rounded-sm border border-outline-variant p-sm">
+      <div className="flex flex-wrap items-start justify-between gap-sm">
+        <div className="min-w-0">
+          <h3 className="text-title-md">{item.title}</h3>
+          <p className="text-body-md text-on-surface-variant">Requested by {item.requester} · {item.priority}</p>
+          {item.description && <p className="mt-xs whitespace-pre-wrap text-body-md">{item.description}</p>}
+        </div>
+        <span className="rounded-sm bg-surface-container-low px-sm py-xs text-label-md capitalize">{item.status}</span>
+      </div>
+      {admin && item.status === 'pending' && <div className="mt-sm flex flex-wrap gap-sm">
+        <Button disabled={saving} onClick={() => review(item.id)}>Approve</Button>
+        <Button secondary disabled={saving} onClick={() => reject(item.id)}>Reject</Button>
+      </div>}
+    </article>)}
+  </section>;
+}
+
+function TaskRequestModal({ saving, onClose, onSave }) {
+  const dialog = useRef(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    dialog.current.showModal();
+    dialog.current.querySelector('[name="title"]').focus();
+    return () => dialog.current?.close();
+  }, []);
+  async function submit(event) {
+    event.preventDefault();
+    setError('');
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    try { await onSave(data); } catch (err) { setError(err.message); }
+  }
+  return <dialog ref={dialog} aria-labelledby="request-title"
+    onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}
+    className="m-auto w-full max-w-md rounded-md border border-outline-variant bg-surface-container-lowest p-lg text-on-surface shadow-xl backdrop:bg-on-surface/40">
+    <form onSubmit={submit}>
+      <fieldset disabled={saving} className="flex flex-col gap-md">
+        <header className="flex items-center justify-between gap-md">
+          <div><h2 id="request-title" className="text-headline-md">Request a task</h2>
+            <p className="mt-xs text-body-md text-on-surface-variant">Ask an admin to add work to this project.</p></div>
+          <button type="button" aria-label="Close request dialog" className="h-11 w-11 rounded-md hover:bg-surface-container-low" onClick={onClose}>×</button>
+        </header>
+        <label className={field}>Title<input name="title" required pattern=".*\S.*" maxLength="200" className={input} /></label>
+        <label className={field}>Description<textarea name="description" maxLength="2000" rows="4" className={input} /></label>
+        <label className={field}>Priority<select name="priority" className={input} defaultValue="medium"><option>low</option><option>medium</option><option>high</option></select></label>
+        <label className={field}>Category<select name="category" className={input} defaultValue="Personal"><option>Product</option><option>Design</option><option>Engineering</option><option>Personal</option></select></label>
+        {error && <p role="alert" className="text-error">{error}</p>}
+        <footer className="flex justify-end gap-sm border-t border-outline-variant pt-md">
+          <Button secondary type="button" onClick={onClose}>Cancel</Button>
+          <Button type="submit">{saving ? 'Sending…' : 'Send request'}</Button>
+        </footer>
+      </fieldset>
+    </form>
+  </dialog>;
 }
 
 const roles = <><option value="member">Member</option><option value="admin">Admin</option></>;
@@ -235,8 +303,8 @@ function Members({ project, admin, saving, mutate }) {
       <h2 className="text-title-lg">Project members ({project.members.length})</h2>
       {admin && <Button icon="person_add" aria-haspopup="dialog" disabled={saving} onClick={() => dialog.current.showModal()}>Add people</Button>}
     </header>
-    {admin && project.invitations?.some(i => i.delivery === 'failed' && i.status === 'pending') &&
-      <p role="alert" className={`${panel} text-error`}>Invitation saved, but email delivery failed. Under Invitations, resend or copy the link to share privately.</p>}
+      {admin && project.invitations?.some(i => i.delivery === 'failed' && i.status === 'pending') &&
+      <p role="alert" className={`${alertPanel} text-error`}>Invitation saved, but email delivery failed. Under Invitations, resend or copy the link to share privately.</p>}
     {project.members.map(member => <article key={member.id} className={`${panel} flex flex-wrap items-center gap-md`}>
       <Avatar name={member.name} />
       <div className="flex-1 min-w-[min(100%,10rem)]">

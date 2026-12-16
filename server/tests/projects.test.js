@@ -11,7 +11,7 @@ import { User } from '../models/User.js';
 import { Project } from '../models/Project.js';
 import { Task } from '../models/Task.js';
 
-test('Gmail takes priority and SMTP failure never retries through Resend', async t => {
+test('Gmail takes priority and SMTP failure falls back to Resend', async t => {
   const invite = { ...freshInvitation('admin'), _id: 'invite', email: 'member@example.org', role: 'member' };
   const sendMail = t.mock.fn(async () => ({ accepted: [invite.email] }));
   const create = t.mock.method(nodemailer, 'createTransport', () => ({ sendMail }));
@@ -41,10 +41,10 @@ test('Gmail takes priority and SMTP failure never retries through Resend', async
   sendMail.mock.mockImplementation(async () => { throw new Error('SMTP unavailable'); });
   await service.deliver('project', invite);
   assert.deepEqual(update.mock.calls.map(call => call.arguments[1].$set['invitations.$.delivery']), ['sent', 'failed']);
-  assert.equal(resend.mock.callCount(), 0);
+  assert.equal(resend.mock.callCount(), 1);
   resend.mock.mockImplementation(async () => Response.json({ id: 'welcome' }));
   assert.equal(await service.welcome({ name: 'Ada <admin>', email: 'ada@example.org' }), true);
-  assert.equal(resend.mock.callCount(), 1);
+  assert.equal(resend.mock.callCount(), 2);
 });
 
 test('Live projects: creation, sessions, membership and counts', { skip: process.env.LIVE_PROJECTS !== '1' }, async t => {
@@ -244,20 +244,31 @@ test('Live projects: creation, sessions, membership and counts', { skip: process
     const moved = (await request(member, 'GET', direct, 200)).task;
     assert.equal(moved.assigneeId, member.id);
     assert.equal(moved.priority, 'high');
+    await request(member, 'PATCH', direct, 403, { title: 'Member cannot rename project task' });
     assert.equal((await stats(member)).completed, 2);
     assert.equal((await stats(stranger)).total, 0);
     await request(stranger, 'DELETE', direct, 404);
     await request(admin, 'DELETE', target, 200);
     await request(stranger, 'GET', path, 404);
     await request(stranger, 'GET', tasks, 404);
-    await request(member, 'DELETE', direct, 200);
-    const self = (await request(member, 'POST', tasks, 201, { title: name })).task;
-    assert.equal(self.assigneeId, member.id);
-    await request(admin, 'DELETE', `${tasks}/${self.id}`, 200);
+    await request(member, 'DELETE', direct, 403);
+    await request(admin, 'DELETE', direct, 200);
+    await request(member, 'POST', tasks, 403, { title: name });
     const personal = (await request(member, 'POST', '/tasks', 201, { title: name })).task;
     await request(admin, 'GET', `/tasks/${personal.id}`, 404);
     await request(admin, 'DELETE', `${tasks}/${personal.id}`, 404);
     assert.deepEqual(await request(member, 'GET', path, 200), { project: shared });
+
+    const requests = `${path}/task-requests`;
+    const taskRequest = (await request(member, 'POST', requests, 201,
+      { title: 'Review the new task', description: 'Please add this to the sprint.', category: 'Product' })).request;
+    assert.equal(taskRequest.status, 'pending');
+    assert.equal((await request(member, 'GET', requests, 200)).requests.length, 1);
+    assert.equal((await request(admin, 'GET', requests, 200)).requests.length, 1);
+    const approved = (await request(admin, 'PATCH', `${requests}/${taskRequest.id}`, 200, { status: 'approved' }));
+    assert.equal(approved.request.status, 'approved');
+    assert.equal(approved.task.assigneeId, member.id);
+    await request(admin, 'DELETE', `${tasks}/${approved.task.id}`, 200);
 
     // Even stale assignments must not grant access after removal.
     const stale = await Task.create({ ...linked, owner: stranger.id });

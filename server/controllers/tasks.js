@@ -12,6 +12,10 @@ async function owned(req) {
   // Null also matches personal tasks with no projectId field.
   return { owner, projectId: { $in: [null, ...projects] }, ...(req.params.id && { _id: req.params.id }) };
 }
+async function projectAdmin(req, task) {
+  return !task.projectId || await Project.exists({ _id: task.projectId,
+    members: { $elemMatch: { user: req.user._id, role: 'admin' } } });
+}
 export const notFound = res => sendError(res, 404, 'NOT_FOUND', 'Task not found.');
 
 function respond(res, task, status = 200) {
@@ -114,13 +118,21 @@ export async function getTask(req, res) {
 }
 
 export async function updateTask(req, res) {
-  respond(res, await Task.findOneAndUpdate(await owned(req), { $set: req.body }, {
+  const current = await Task.findOne(await owned(req)).select('projectId owner');
+  if (!current) return notFound(res);
+  if (!await projectAdmin(req, current) && !Object.keys(req.body).every(key => key === 'status' || key === 'steps')) {
+    return sendError(res, 403, 'FORBIDDEN', 'Insufficient project permissions.');
+  }
+  respond(res, await Task.findOneAndUpdate({ _id: current._id }, { $set: req.body }, {
     returnDocument: 'after', runValidators: true,
   }));
 }
 
 export async function deleteTask(req, res) {
-  const result = await Task.deleteOne(await owned(req));
+  const current = await Task.findOne(await owned(req)).select('projectId');
+  if (!current) return notFound(res);
+  if (!await projectAdmin(req, current)) return sendError(res, 403, 'FORBIDDEN', 'Insufficient project permissions.');
+  const result = await Task.deleteOne({ _id: current._id });
   if (!result.deletedCount) return notFound(res);
   res.json({ success: true, data: null });
 }
