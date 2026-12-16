@@ -94,7 +94,10 @@ test('normalized registration, safe errors, JWT expiry and server-side logout', 
   assert.ok(sent[0].body.html.includes('Ada'));
   assert.ok(!sent[0].body.text.includes(credentials.password));
   assert.ok(!sent[0].body.html.includes(credentials.password));
-  assert.equal((await post('register', { ...credentials, email: user.email })).status, 409);
+  const duplicate = await post('register', { ...credentials, email: user.email });
+  assert.equal(duplicate.status, 409);
+  assert.equal((await duplicate.json()).error.message, 'An account with this email already exists. Please log in instead.');
+  assert.equal(sent.length, 1);
   const bad = await post('login', { ...credentials, password: 'incorrect' });
   const missing = await post('login', { ...credentials, email: 'missing@example.org' });
   assert.equal(bad.status, 401);

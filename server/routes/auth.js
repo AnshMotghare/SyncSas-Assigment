@@ -58,7 +58,7 @@ export function authRouter({ jwtSecret, options, session, csrf, csrfToken, authe
       signIn(res, user, 201);
     } catch (err) {
       if (err.code !== 11000) throw err;
-      sendError(res, 409, 'CONFLICT', 'Unable to register.');
+      sendError(res, 409, 'CONFLICT', 'An account with this email already exists. Please log in instead.');
     }
   });
 
