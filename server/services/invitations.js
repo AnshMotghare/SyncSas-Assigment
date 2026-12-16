@@ -14,7 +14,9 @@ const escapeHtml = value => String(value).replaceAll('&', '&amp;').replaceAll('<
 export function invitations({ clientOrigin, jwtSecret, transport, env = transport ? {} : process.env,
   apiKey = env.RESEND_API_KEY?.trim(),
   from = env.RESEND_FROM?.trim() || 'Sprout <onboarding@resend.dev>' }) {
-  const user = env.SMTP_USER?.trim();
+  const script = env.GOOGLE_SCRIPT_URL?.trim();
+  const secret = env.GOOGLE_SCRIPT_SECRET?.trim();
+  const user = !script && env.SMTP_USER?.trim();
   const pass = env.SMTP_PASS?.replace(/\s/g, '');
   const smtp = user && pass && nodemailer.createTransport({
     host: 'smtp.gmail.com', port: 587, secure: false, requireTLS: true,
@@ -54,12 +56,29 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
     return true;
   }
 
-  async function sendResend(message) {
+  async function sendApi(message) {
+    if (script) {
+      try {
+        if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(script) || !secret || secret.length < 32)
+          throw new Error('configuration');
+        const { to, subject, text, html } = message;
+        const payload = JSON.stringify({ to: to[0], subject, text, html, timestamp: Date.now(), nonce: randomBytes(16).toString('hex') });
+        const signature = createHmac('sha256', secret).update(payload).digest('base64');
+        const response = await (transport ?? fetch)(script, {
+          method: 'POST', signal: AbortSignal.timeout(15000),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload, signature }),
+        });
+        if (response.ok && (await response.json()).ok === true) return true;
+      } catch { /* Never log the signed request or invitation link. */ }
+      console.warn('Google mail failed. Check deployment access, script secret and Apps Script executions.');
+      return false;
+    }
     if (!apiKey) return false;
     const response = await (transport ?? fetch)('https://api.resend.com/emails', {
       method: 'POST', signal: AbortSignal.timeout(8000), redirect: 'error',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(message),
+      body: JSON.stringify({ ...message, from }),
     });
     return response.ok && Boolean((await response.json()).id);
   }
@@ -67,7 +86,7 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
   async function deliver(projectId, invite, { projectName = 'a Sprout project', adminName = 'A project admin' } = {}) {
     let delivery = 'failed';
     const { email, role, link } = present(projectId, invite);
-    if ((smtp || apiKey) && link) {
+    if ((script || smtp || apiKey) && link) {
       const url = escapeHtml(link);
       const steps = ['Click Join project.', `Create an account with ${email}, or log in with that address.`,
         'Select Accept invitation.', 'You’ll see the project and its tasks.'];
@@ -90,10 +109,10 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
         if (smtp) {
           const result = await smtp.sendMail(message);
           if (result.accepted.length) delivery = 'sent';
-        } else if (await sendResend(message)) delivery = 'sent';
+        } else if (await sendApi(message)) delivery = 'sent';
       } catch {
         if (smtp) {
-          try { if (await sendResend(message)) delivery = 'sent'; } catch { /* Keep failed state. */ }
+          try { if (await sendApi(message)) delivery = 'sent'; } catch { /* Keep failed state. */ }
         }
       }
     }
@@ -102,7 +121,7 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
   }
 
   async function welcome({ name, email }) {
-    if (!smtp && !apiKey) return false;
+    if (!script && !smtp && !apiKey) return false;
     const url = escapeHtml(clientOrigin);
     const message = { from: sender, to: [email], subject: 'Welcome to Sprout',
       text: `Welcome to Sprout, ${name}!\n\nOrganize your tasks, collaborate on projects, and use AI to plan your work.\n\nOpen Sprout: ${clientOrigin}`,
@@ -118,7 +137,7 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
     if (smtp) {
       try { return Boolean((await smtp.sendMail(message)).accepted.length); } catch { /* Try Resend below. */ }
     }
-    try { return await sendResend(message); } catch { return false; }
+    try { return await sendApi(message); } catch { return false; }
   }
 
   async function accept(req, res) {
