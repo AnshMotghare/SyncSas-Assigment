@@ -12,7 +12,8 @@ const schema = new mongoose.Schema({
     nonce: { type: String, required: true },
     expiresAt: { type: Date, required: true },
     accepted: { type: Boolean, default: false },
-    delivery: { type: String, enum: ['pending', 'sent', 'failed'], default: 'pending' },
+    delivery: { type: String, enum: ['pending', 'sent', 'failed', 'unconfirmed'], default: 'pending' },
+    deliveryStartedAt: Date,
   }],
   members: [{
     _id: false,

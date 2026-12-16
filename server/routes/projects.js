@@ -71,7 +71,7 @@ projectRouter.post('/', async (req, res) => {
   const invitations = [...emails].map(email => ({ email, role: 'member', ...freshInvitation(req.user._id) }));
   const created = await Project.create({ name, description, category, members, invitations });
   const context = { projectName: created.name, adminName: req.user.name };
-  await Promise.all(created.invitations.map(invite => req.invites.deliver(created.id, invite, context)));
+  await Promise.all(created.invitations.map(invite => req.invites.dispatch(created.id, invite, context)));
   const [project] = await visibleProjects(req, created._id);
   res.status(201).json({ success: true, data: { project } });
 });
@@ -94,7 +94,7 @@ function mutate(change) {
     });
     if (Array.isArray(result)) return sendError(res, ...result);
     // Send only after commit, never inside a retried transaction.
-    if (result?.invite) await req.invites.deliver(req.params.id.toLowerCase(), result.invite,
+    if (result?.invite) await req.invites.dispatch(req.params.id.toLowerCase(), result.invite,
       { projectName: result.projectName, adminName: req.user.name });
     const data = result && !result.invite ? result : { project: (await visibleProjects(req, req.params.id))[0] ?? null };
     res.status(req.method === 'POST' && !req.params.inviteId ? 201 : 200).json({ success: true, data });

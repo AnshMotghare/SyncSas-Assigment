@@ -4,7 +4,7 @@ import { Project } from '../models/Project.js';
 import { sendError } from '../middleware/errors.js';
 
 export const freshInvitation = invitedBy => ({
-  invitedBy, nonce: randomBytes(32).toString('hex'), delivery: 'pending',
+  invitedBy, nonce: randomBytes(32).toString('hex'), delivery: 'pending', deliveryStartedAt: new Date(),
   expiresAt: new Date(Date.now() + 48 * 3600_000),
 });
 
@@ -35,6 +35,9 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
     const { _id, email, role, expiresAt, delivery, accepted } = invite;
     const status = accepted ? 'accepted' : expiresAt <= Date.now() ? 'expired' : 'pending';
     const result = { id: String(_id), email, role, status, expiresAt, delivery };
+    // A process restart can interrupt an in-flight send. Never retry it automatically.
+    if (delivery === 'pending' && (!invite.deliveryStartedAt || Date.now() - invite.deliveryStartedAt > 100_000))
+      result.delivery = 'unconfirmed';
     if (status === 'pending') result.link = `${clientOrigin}/join#${token(projectId, invite)}`;
     return result;
   }
@@ -56,7 +59,7 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
     return true;
   }
 
-  async function sendApi(message) {
+  async function sendApi(message, timeout = 15000) {
     if (script) {
       try {
         if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(script) || !secret || secret.length < 32)
@@ -65,12 +68,18 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
         const payload = JSON.stringify({ to: to[0], subject, text, html, timestamp: Date.now(), nonce: randomBytes(16).toString('hex') });
         const signature = createHmac('sha256', secret).update(payload).digest('base64');
         const response = await (transport ?? fetch)(script, {
-          method: 'POST', signal: AbortSignal.timeout(15000),
+          method: 'POST', signal: AbortSignal.timeout(timeout),
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ payload, signature }),
         });
-        if (response.ok && (await response.json()).ok === true) return true;
-      } catch { /* Never log the signed request or invitation link. */ }
+        if (!response.ok) throw new Error('Unexpected mail response');
+        const result = await response.json();
+        if (result.ok === true) return true;
+        if (result.ok !== false) throw new Error('Missing confirmation');
+      } catch {
+        console.warn('Google mail delivery unconfirmed. Check Apps Script executions before retrying.');
+        return null;
+      }
       console.warn('Google mail failed. Check deployment access, script secret and Apps Script executions.');
       return false;
     }
@@ -109,7 +118,10 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
         if (smtp) {
           const result = await smtp.sendMail(message);
           if (result.accepted.length) delivery = 'sent';
-        } else if (await sendApi(message)) delivery = 'sent';
+        } else {
+          const confirmed = await sendApi(message, 90000);
+          delivery = confirmed === null ? 'unconfirmed' : confirmed ? 'sent' : 'failed';
+        }
       } catch {
         if (smtp) {
           try { if (await sendApi(message)) delivery = 'sent'; } catch { /* Keep failed state. */ }
@@ -118,6 +130,13 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
     }
     await Project.updateOne({ _id: projectId, 'invitations.nonce': invite.nonce },
       { $set: { 'invitations.$.delivery': delivery } });
+  }
+
+  function dispatch(projectId, invite, context) {
+    const work = deliver(projectId, invite, context);
+    if (!script) return work;
+    // The invitation is committed before dispatch. The nonce protects a later manual resend.
+    work.catch(() => console.warn('Could not record invitation delivery. Check project storage.'));
   }
 
   async function welcome({ name, email }) {
@@ -137,7 +156,7 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
     if (smtp) {
       try { return Boolean((await smtp.sendMail(message)).accepted.length); } catch { /* Try Resend below. */ }
     }
-    try { return await sendApi(message); } catch { return false; }
+    try { return Boolean(await sendApi(message)); } catch { return false; }
   }
 
   async function accept(req, res) {
@@ -166,5 +185,5 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
     res.json({ success: true, data: { projectId } });
   }
 
-  return { present, reserve, deliver, welcome, accept };
+  return { present, reserve, deliver, dispatch, welcome, accept };
 }

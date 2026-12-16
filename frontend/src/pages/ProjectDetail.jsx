@@ -43,6 +43,23 @@ function Project({ id, tab }) {
     return () => { active = false; };
   }, [id, tab, revision]);
 
+  useEffect(() => {
+    if (tab !== 'members' || writing || data?.revision !== revision ||
+        !data?.project?.invitations?.some(i => i.status === 'pending' && i.delivery === 'pending')) return;
+    let active = true;
+    let timer;
+    async function poll() {
+      try {
+        const project = await getProject(id);
+        if (active) setData(current => current === data ? { ...current, project } : current);
+      } catch {
+        if (active) timer = setTimeout(poll, 8000);
+      }
+    }
+    timer = setTimeout(poll, 3000);
+    return () => { active = false; clearTimeout(timer); };
+  }, [id, tab, writing, revision, data]);
+
   function refresh() {
     setError('');
     setRevision(value => value + 1);
@@ -250,6 +267,7 @@ const roles = <><option value="member">Member</option><option value="admin">Admi
 
 function Invitation({ invite, projectId, saving, mutate }) {
   const { id, email, role, status, delivery, expiresAt, link } = invite;
+  const emailStatus = { pending: 'Sending…', sent: 'Sent', failed: 'Failed', unconfirmed: 'Delivery unconfirmed' };
   const [copy, setCopy] = useState('');
   async function copyLink() {
     try {
@@ -262,13 +280,13 @@ function Invitation({ invite, projectId, saving, mutate }) {
 
   return <article className={`${panel} space-y-sm`}>
     <h3 className="text-title-md">{email} · {role}</h3>
-    <p className="text-body-md text-on-surface-variant">Status: {status} · Email: {delivery}
+    <p className="text-body-md text-on-surface-variant" aria-live="polite">Status: {status} · Email: {emailStatus[delivery] ?? delivery}
       {status === 'pending' && <> · Expires <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString()}</time></>}
     </p>
     {status !== 'accepted' && <>
       <div role="group" aria-label={`Invitation for ${email}`} className="flex flex-wrap gap-sm">
         {status === 'pending' && link && <Button secondary disabled={saving} onClick={copyLink}>Copy link</Button>}
-        <Button secondary disabled={saving} onClick={() => {
+        <Button secondary disabled={saving || delivery === 'pending'} onClick={() => {
           if (window.confirm(`Resend to ${email}? The previous link will stop working.`)) mutate(() => resendInvitation(projectId, id));
         }}>Resend</Button>
         <button className="min-h-11 px-sm text-label-lg text-error" disabled={saving} onClick={() => {
