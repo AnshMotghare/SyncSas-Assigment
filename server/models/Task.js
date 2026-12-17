@@ -8,6 +8,8 @@ const schema = new mongoose.Schema({
   title,
   description: { type: String, default: '' },
   status: { type: String, enum: statuses, default: 'todo' },
+  completedAt: Date,
+  assignments: [{ _id: false, at: Date, by: mongoose.Schema.Types.ObjectId, to: mongoose.Schema.Types.ObjectId }],
   priority: { type: String, enum: priorities, default: 'medium' },
   category: { type: String, enum: categories, default: 'Personal' },
   // A calendar day is not an instant at UTC midnight.
@@ -16,3 +18,19 @@ const schema = new mongoose.Schema({
 }, { timestamps: true, autoCreate: false, autoIndex: false });
 
 export const Task = mongoose.model('Task', schema);
+
+export function initialTask(fields, actor) {
+  const now = new Date();
+  return { ...fields, ...(fields.status === 'done' && { completedAt: now }),
+    ...(fields.projectId && { assignments: [{ at: now, by: actor, to: fields.owner }] }) };
+}
+
+export function taskChanges(current, fields, actor) {
+  const changes = { $set: { ...fields } };
+  const now = new Date();
+  if (fields.status && fields.status !== current.status)
+    changes.$set.completedAt = fields.status === 'done' ? now : null;
+  if (fields.owner && String(fields.owner) !== String(current.owner))
+    changes.$push = { assignments: { at: now, by: actor, to: fields.owner } };
+  return changes;
+}

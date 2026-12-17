@@ -4,8 +4,48 @@ import test from 'node:test';
 import jwt from 'jsonwebtoken';
 import { createApp } from '../app.js';
 import { User } from '../models/User.js';
+import { suggest } from '../services/ai.js';
+
+test('OpenRouter migrates retired free settings and preserves explicit models', async t => {
+  const env = { ...process.env, OPENROUTER_API_KEY: 'test-only' };
+  const previous = process.env;
+  process.env = env;
+  t.after(() => { process.env = previous; });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (_, request) => {
+    calls.push(JSON.parse(request.body));
+    return Response.json({ choices: [{ message: { content: '{"description":"Book club"}' } }] });
+  });
+  for (const model of ['', 'meta/muse-ember-1.1:free', 'example/custom', 'z-ai/glm-5.3:free']) {
+    process.env.OPENROUTER_MODEL = model;
+    assert.equal((await suggest('description', task)).description, 'Book club');
+  }
+  const order = ['z-ai/glm-5.3:free', 'nvidia/nemotron-3.5-super-vl:free', 'openrouter/free'];
+  assert.deepEqual(calls.map(c => c.model), [order[0], order[0], 'example/custom', order[0]]);
+  assert.equal(calls[0].provider.require_parameters, true);
+  assert.equal(calls[0].reasoning, undefined);
+  assert.equal(calls[2].reasoning, undefined);
+  const attempted = [];
+  globalThis.fetch.mock.mockImplementation(async (_, request) => {
+    attempted.push(JSON.parse(request.body).model);
+    if (attempted.length === 1) return new Response(null, { status:404 });
+    if (attempted.length === 2) return Response.json({error:{message:'Provider returned error'}}, {status:429});
+    return Response.json({ choices: [{message:{content:'{"description":"Book club"}'}}] });
+  });
+  assert.equal((await suggest('description', task)).description, 'Book club');
+  assert.deepEqual(attempted, order);
+});
 
 const task = { title: 'Organize a book swap', description: 'Invite five neighbors.' };
+
+test('an OpenRouter quota response does not trigger extra requests', async t => {
+  const previous = process.env;
+  process.env = { ...previous, OPENROUTER_API_KEY: 'test-only', OPENROUTER_MODEL: 'z-ai/glm-5.3:free' };
+  t.after(() => { process.env = previous; });
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response(null, {status:429}));
+  await assert.rejects(suggest('breakdown', task), { routerStatus:429 });
+  assert.equal(fetchMock.mock.callCount(), 1);
+});
 const mock = generateContent => ({ apiKey: 'fake-secret', model: '', client: { models: { generateContent } } });
 
 async function setup(t, ai) {

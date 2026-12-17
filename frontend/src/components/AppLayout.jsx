@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import Avatar from './Avatar';
 import Sidebar, { MobileNav } from './Sidebar';
+import { useNotifications } from './Notifications';
 
 export default function AppLayout({ activeView, onSelectView, children, ...sidebar }) {
   const { user, logout } = useAuth();
+  const { bell, alerts } = useNotifications(user.id);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
 
@@ -30,7 +31,8 @@ export default function AppLayout({ activeView, onSelectView, children, ...sideb
 
   return (
     <div className="h-dvh md:h-auto md:min-h-screen flex flex-col md:flex-row">
-      <Sidebar user={user} logoutButton={logoutButton} {...sidebar} />
+      <Sidebar user={user} logoutButton={logoutButton} bell={bell} {...sidebar} />
+      {alerts}
       <main className="flex-1 min-w-0 overflow-y-auto md:overflow-visible md:pb-xl">
         <div className="max-w-6xl mx-auto px-md md:px-lg lg:px-xl py-lg lg:py-xl flex flex-col gap-lg">
           <div className="flex md:hidden items-center justify-between gap-md">
@@ -41,7 +43,7 @@ export default function AppLayout({ activeView, onSelectView, children, ...sideb
               <span className="font-headline text-title-lg text-on-surface">Sprout</span>
             </div>
             <div className="flex items-center gap-sm">
-              <Avatar name={user.name} />
+              {bell}
               {logoutButton}
             </div>
           </div>

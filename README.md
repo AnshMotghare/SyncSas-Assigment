@@ -38,12 +38,12 @@ Only `VITE_API_URL` belongs in the frontend. Vite exposes it to the browser at b
 | `CLIENT_ORIGIN` | Exact browser origin, locally `http://localhost:5173`, without a trailing slash. |
 | `NODE_ENV` | `development` locally; `production` on HTTPS. |
 | `JWT_SECRET` | Required signing secret. Generate 32 random bytes encoded as hex. |
-| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | Set `OPENROUTER_MODEL=meta/muse-ember-1.1:free` for the assignment. The example and code default to `openai/gpt-4.1-mini`. |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | Defaults to `z-ai/glm-5.3:free` with ordered fallbacks to `nvidia/nemotron-3.5-super-vl:free` and `openrouter/free`. Restart the server after editing the environment. |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Google Gemini fallback; example model `gemini-3.5-flash-lite`. |
 | `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Gmail address, Google app password and optional sender for Nodemailer. |
 | `RESEND_API_KEY`, `RESEND_FROM` | Optional Resend API credentials and sender. Verify a domain to send beyond the sandbox recipient. |
 
-**AI selection:** OpenRouter takes priority. Without its key, the server uses Gemini; without either key, Mock AI returns deterministic suggestions. Provider errors return `502` rather than switching providers. Free models may have quotas or limited availability.
+**AI selection:** OpenRouter takes priority. Sprout tries up to three free routes within a shared 55-second budget for model outages, upstream throttling and timeouts. Other explicit model choices are used individually except the retired Muse Ember free model, which uses the default chain. Without an OpenRouter key the server uses Gemini. Without either key, Mock AI returns deterministic suggestions. Account quotas still apply.
 
 **Email:** Gmail SMTP takes priority. Resend is selected when SMTP is not configured or when SMTP fails. Without mail credentials, admins can copy invitation links. HMAC-SHA256 invitation tokens expire after 48 hours and require the invited email account. Resending invalidates the previous link. Direct self-registration also sends a welcome email when a provider is configured; delivery failure does not undo account creation. On Render, configure Resend if Gmail SMTP is blocked by the service tier.
 

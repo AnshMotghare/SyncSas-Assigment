@@ -1,4 +1,4 @@
-import { Task } from '../models/Task.js';
+import { Task, initialTask, taskChanges } from '../models/Task.js';
 import { Project } from '../models/Project.js';
 import { sendError } from '../middleware/errors.js';
 import { categories, parseTaskQuery, priorities } from '../validators/tasks.js';
@@ -24,7 +24,7 @@ function respond(res, task, status = 200) {
 }
 
 export async function createTask(req, res) {
-  respond(res, await Task.create({ ...req.body, owner: req.user._id }), 201);
+  respond(res, await Task.create(initialTask({ ...req.body, owner: req.user._id }, req.user._id)), 201);
 }
 
 const sorts = {
@@ -42,6 +42,17 @@ const deadline = timezone => ({ $cond: [
 ] });
 const open = { $ne: ['$status', 'done'] };
 const isOverdue = { $and: [open, { $ne: ['$deadline', null] }, { $lt: ['$deadline', '$$NOW'] }] };
+
+export async function notificationTasks(req, res) {
+  const tasks = await Task.find({ ...await owned(req),
+    $or: [{ dueDate: { $ne: null } }, { 'assignments.0': { $exists: true } }],
+  }).select({ title: 1, dueDate: 1, status: 1, projectId: 1, assignments: { $slice: -1 } }).lean();
+  res.set('Cache-Control', 'private, no-store');
+  res.json({ success: true, data: { tasks: tasks.map(task => ({
+    id: task._id, title: task.title, status: task.status, dueDate: task.dueDate,
+    projectId: task.projectId, assignedAt: task.assignments?.[0]?.at,
+  })) } });
+}
 
 export async function taskStats(req, res) {
   const params = req.query;
@@ -118,12 +129,12 @@ export async function getTask(req, res) {
 }
 
 export async function updateTask(req, res) {
-  const current = await Task.findOne(await owned(req)).select('projectId owner');
+  const current = await Task.findOne(await owned(req)).select('projectId owner status');
   if (!current) return notFound(res);
   if (!await projectAdmin(req, current) && !Object.keys(req.body).every(key => key === 'status' || key === 'steps')) {
     return sendError(res, 403, 'FORBIDDEN', 'Insufficient project permissions.');
   }
-  respond(res, await Task.findOneAndUpdate({ _id: current._id }, { $set: req.body }, {
+  respond(res, await Task.findOneAndUpdate({ _id: current._id, owner: req.user._id }, taskChanges(current, req.body, req.user._id), {
     returnDocument: 'after', runValidators: true,
   }));
 }

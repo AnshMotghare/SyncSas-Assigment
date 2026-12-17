@@ -3,6 +3,8 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import AuthPage from './pages/AuthPage';
 import Join from './pages/Join';
 import Dashboard from './pages/Dashboard';
+import MyTasks from './pages/MyTasks';
+import Calendar from './pages/Calendar';
 import Projects from './pages/Projects';
 import ProjectDetail from './pages/ProjectDetail';
 
@@ -35,8 +37,9 @@ function AppRoutes() {
       <Route path="/join/register" element={<Join register />} />
       {user ? <>
         <Route path="/dashboard" element={<Dashboard key="dashboard" />} />
-        <Route path="/my-tasks" element={<Dashboard key="my-tasks" tasksOnly />} />
+        <Route path="/my-tasks" element={<MyTasks />} />
         <Route path="/projects" element={<Projects />} />
+        <Route path="/calendar" element={<Calendar />} />
         <Route path="/projects/:id/:tab?" element={<ProjectDetail />} />
       </> : <>
         <Route path="/login" element={<AuthPage key="login" />} />

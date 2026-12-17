@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { sendError } from '../middleware/errors.js';
 import { Project } from '../models/Project.js';
-import { Task } from '../models/Task.js';
+import { Task, initialTask, taskChanges } from '../models/Task.js';
 import { TaskRequest } from '../models/TaskRequest.js';
 import { User, signupEmail } from '../models/User.js';
 import { categories, validTask } from '../validators/tasks.js';
@@ -213,8 +213,8 @@ projectRouter.patch('/:id/task-requests/:requestId', async (req, res) => {
     request.reviewedAt = new Date();
     let task;
     if (request.status === 'approved') {
-      task = await new Task({ owner: request.requester, projectId: project._id, title: request.title,
-        description: request.description, priority: request.priority, category: request.category }).save({ session });
+      task = await new Task(initialTask({ owner: request.requester, projectId: project._id, title: request.title,
+        description: request.description, priority: request.priority, category: request.category }, req.user._id)).save({ session });
     }
     await request.save({ session });
     return { request: publicRequest(request), ...(task && { task: publicTask(task) }) };
@@ -238,7 +238,7 @@ const changeTask = mutate(async (req, project, admin, session) => {
   const projectId = project._id;
   let task;
   if (creating) {
-    task = await new Task({ owner: req.user._id, ...fields, projectId }).save({ session });
+    task = await new Task(initialTask({ owner: req.user._id, ...fields, projectId }, req.user._id)).save({ session });
   } else {
     const missing = [404, 'NOT_FOUND', 'Task not found.'];
     if (!/^[a-f\d]{24}$/i.test(req.params.taskId)) return missing;
@@ -248,7 +248,7 @@ const changeTask = mutate(async (req, project, admin, session) => {
     if (!admin && !task.owner.equals(req.user._id)) return forbidden;
     if (!admin && !Object.keys(fields).every(key => key === 'status' || key === 'steps')) return forbidden;
     if (removing) await task.deleteOne({ session });
-    else task = await Task.findOneAndUpdate(filter, { $set: fields }, {
+    else task = await Task.findOneAndUpdate(filter, taskChanges(task, fields, req.user._id), {
       session, returnDocument: 'after', runValidators: true, overwriteImmutable: !!fields.owner,
     });
   }

@@ -22,7 +22,12 @@ export function aiRouter(options) {
       try {
         const data = await suggest(kind, { title: title.trim(), description: description.trim() }, options);
         res.json({ success: true, data });
-      } catch {
+      } catch (error) {
+        const status = error?.routerStatus;
+        if (status) console.warn('OpenRouter request failed with HTTP', status);
+        if (status === 429) return sendError(res, 429, 'AI_RATE_LIMIT', 'AI request limit reached. Please try again later.');
+        if (status === 404) return sendError(res, 503, 'AI_MODEL_UNAVAILABLE', 'The configured AI model is unavailable. Check the server model settings.');
+        if (status === 401 || status === 403) return sendError(res, 503, 'AI_ACCESS', 'AI access was denied. Check the server API key and model access.');
         sendError(res, 502, 'AI_UNAVAILABLE', 'Try again.');
       }
     });

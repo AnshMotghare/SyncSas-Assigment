@@ -5,6 +5,7 @@ const workspaceLinks = [
   { to: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
   { to: '/my-tasks', label: 'My Tasks', icon: 'checklist' },
   { to: '/projects', label: 'Projects', icon: 'folder_open' },
+  { to: '/calendar', label: 'Calendar', icon: 'calendar_month' },
 ];
 
 /**
@@ -15,6 +16,7 @@ const workspaceLinks = [
 export default function Sidebar({
   user,
   logoutButton,
+  bell,
   openCount,
   projectCount,
   categories = [],
@@ -68,6 +70,7 @@ export default function Sidebar({
                 </span>}
               </NavLink>
               ))}
+              {bell}
             </div>
 
             {/* Category Shortcuts */}

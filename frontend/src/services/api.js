@@ -33,9 +33,12 @@ export async function write(path, body, method = 'POST') {
   const token = await request('auth/csrf-token');
   if (session !== expireSession) throw new Error('Session changed. Please retry.');
   if (!token?.csrfToken) throw new Error('Missing security token. Please retry.');
-  return request(path, {
+  const result = await request(path, {
     method,
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token.csrfToken },
     body: JSON.stringify(body),
   });
+  if (typeof window !== 'undefined' && /^(tasks|projects|invitations)(\/|$)/.test(path))
+    window.dispatchEvent(new Event('sprout:tasks-changed'));
+  return result;
 }
