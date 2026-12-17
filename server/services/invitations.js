@@ -25,6 +25,37 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
   });
   const sender = smtp ? env.MAIL_FROM?.trim() || `Sprout <${user}>` : from;
 
+  function rollingHills({ heading, copy, action, link, hint = '', footer }) {
+    const url = escapeHtml(link);
+    // Email clients cannot reach localhost. Use the static site even when the API is asleep.
+    const origin = escapeHtml(env.EMAIL_ASSET_ORIGIN?.trim().replace(/\/+$/, '') || 'https://sprout-frontend-77e3.onrender.com');
+    return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f4f0">
+      <tr><td align="center" style="padding:20px 8px">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0"
+          style="max-width:540px;background:#fff;border:1px solid #d9e3db;border-radius:20px;table-layout:fixed">
+          <tr><td style="background:#ecf6e7;border-radius:20px 20px 0 0">
+            <img width="540" alt="Sprout" src="${origin}/sprout-rolling-hills.png"
+              style="display:block;width:100%;max-width:540px;height:auto;border-radius:20px 20px 0 0;font:bold 22px Arial,sans-serif;color:#183b30">
+          </td></tr>
+          <tr><td align="left" style="padding:24px 6% 30px;font:16px/1.5 Arial,sans-serif;color:#465e55;overflow-wrap:anywhere;word-break:break-word">
+            <h1 style="margin:0;color:#183b30;font:bold 32px/1.15 Georgia,serif;letter-spacing:-1px">${escapeHtml(heading)}</h1>
+            <p style="margin:14px 0 18px">${copy}</p>
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+              <tr><td align="center" bgcolor="#185946" style="border-radius:32px">
+                <a href="${url}" style="display:block;padding:14px;color:#fff;font:bold 16px/1.4 Arial,sans-serif;text-decoration:none">${action} &nbsp;→</a>
+              </td></tr>
+            </table>
+            ${hint ? `<p style="font-size:14px;margin:16px 0 0">${hint}</p>` : ''}
+            <p style="margin:22px 0 0;border-top:1px solid #e1e9e3;padding-top:16px;color:#53695e;font-size:13px">
+              ${footer}<br>If the button doesn’t work, copy this link into your browser:<br>
+              <a href="${url}" style="color:#185946;word-break:break-all">${url}</a>
+            </p>
+          </td></tr>
+        </table>
+      </td></tr>
+    </table>`;
+  }
+
   function token(projectId, invite) {
     const ids = `${projectId}${invite._id}`;
     const mac = createHmac('sha256', jwtSecret).update(`sprout:project-invite:v1:${ids}:${invite.nonce}`).digest('base64url');
@@ -96,24 +127,15 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
     let delivery = 'failed';
     const { email, role, link } = present(projectId, invite);
     if ((script || smtp || apiKey) && link) {
-      const url = escapeHtml(link);
-      const steps = ['Click Join project.', `Create an account with ${email}, or log in with that address.`,
-        'Select Accept invitation.', 'You’ll see the project and its tasks.'];
+      const roleLabel = role === 'admin' ? 'an admin' : 'a member';
       const message = { from: sender, to: [email], subject: 'Sprout project invitation',
-        text: `Welcome to Sprout! ${adminName} invited you to join ${projectName}.\nRole: ${role} · This link expires in 48 hours.\n\nJoin project: ${link}\n\n${steps.map((step, i) => `${i + 1}. ${step}`).join('\n')}`,
-        html: `<div style="max-width:540px;margin:auto;font:16px/1.5 Arial,sans-serif;color:#14211a;border:1px solid #dce6df;border-radius:12px;overflow-wrap:anywhere">
-          <div style="background:#175c42;color:white;padding:16px 24px;font-size:22px;font-weight:bold;border-radius:12px 12px 0 0">Sprout</div>
-          <div style="padding:24px">
-            <h1 style="margin:0;font-size:24px">Welcome to Sprout!</h1>
-            <p>${escapeHtml(adminName)} invited you to join <strong>${escapeHtml(projectName)}</strong>.</p>
-            <p>Role: <strong>${escapeHtml(role)}</strong> · This link expires in 48 hours.</p>
-            <a href="${url}" style="display:inline-block;padding:12px 24px;background:#175c42;color:white;border-radius:8px;font-weight:bold;text-decoration:none">Join project</a>
-            <h2 style="font-size:18px;margin:24px 0 8px">How to join</h2>
-            <ol style="padding-left:22px">${steps.map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ol>
-            <p style="font-size:14px">If the button doesn’t work, copy this link into your browser:<br>
-              <a href="${url}" style="color:#175c42;word-break:break-all">${url}</a></p>
-          </div>
-        </div>` };
+        text: `${adminName} invited you to join ${projectName} as ${roleLabel}. This invitation expires in 48 hours.\n\nJoin project: ${link}\n\nSign in or register with ${email}, then select Accept invitation to see the project’s tasks.`,
+        html: rollingHills({
+          heading: 'Join ' + projectName, action: 'Join project', link,
+          copy: `${escapeHtml(adminName)} invited you to join <strong>${escapeHtml(projectName)}</strong> as ${roleLabel}. This invitation expires in <strong>48 hours</strong>.`,
+          hint: `Sign in or register with <strong>${escapeHtml(email)}</strong>, then select <strong>Accept invitation</strong> to see the project’s tasks.`,
+          footer: 'If you weren’t expecting this invitation, you can ignore it.',
+        }) };
       try {
         if (smtp) {
           const result = await smtp.sendMail(message);
@@ -141,18 +163,12 @@ export function invitations({ clientOrigin, jwtSecret, transport, env = transpor
 
   async function welcome({ name, email }) {
     if (!script && !smtp && !apiKey) return false;
-    const url = escapeHtml(clientOrigin);
+    const heading = `Welcome to Sprout, ${name}!`;
+    const copy = 'Start with one thing you’d like to finish this week. Add it to My Tasks and choose a deadline to see it on your calendar.';
     const message = { from: sender, to: [email], subject: 'Welcome to Sprout',
-      text: `Welcome to Sprout, ${name}!\n\nOrganize your tasks, collaborate on projects, and use AI to plan your work.\n\nOpen Sprout: ${clientOrigin}`,
-      html: `<div style="max-width:540px;margin:auto;font:16px/1.5 Arial,sans-serif;color:#14211a;border:1px solid #dce6df;border-radius:12px;overflow-wrap:anywhere">
-        <div style="background:#175c42;color:white;padding:16px 24px;font-size:22px;font-weight:bold;border-radius:12px 12px 0 0">Sprout</div>
-        <div style="padding:24px">
-          <h1 style="margin:0;font-size:24px">Welcome to Sprout, ${escapeHtml(name)}!</h1>
-          <p>Sprout helps you organize tasks, collaborate on projects, and use AI to plan your work.</p>
-          <a href="${url}" style="display:inline-block;padding:12px 24px;background:#175c42;color:white;border-radius:8px;font-weight:bold;text-decoration:none">Open Sprout</a>
-          <p style="font-size:14px">If the button doesn’t work, open this link:<br><a href="${url}" style="color:#175c42;word-break:break-all">${url}</a></p>
-        </div>
-      </div>` };
+      text: `${heading}\n\n${copy}\n\nOpen Sprout: ${clientOrigin}`,
+      html: rollingHills({ heading, copy, action: 'Open Sprout', link: clientOrigin,
+        footer: 'You’re receiving this because you joined Sprout.' }) };
     if (smtp) {
       try { return Boolean((await smtp.sendMail(message)).accepted.length); } catch { /* Try Resend below. */ }
     }

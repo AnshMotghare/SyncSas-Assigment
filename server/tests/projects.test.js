@@ -35,6 +35,8 @@ test('Gmail takes priority and SMTP failure falls back to Resend', async t => {
   assert.ok(message.html.includes('Jo &quot;&lt;img&gt;&quot;'));
   assert.ok(message.html.includes(`href="${link}"`));
   assert.ok(message.html.includes(`>${link}</a>`));
+  const banner = 'src="https://sprout-frontend-77e3.onrender.com/sprout-rolling-hills.png"';
+  assert.ok(message.html.includes(banner));
   for (const body of [message.text, message.html]) {
     for (const part of ['Join project', '48 hours', invite.email, 'Accept invitation', 'tasks']) assert.ok(body.includes(part));
   }
@@ -45,6 +47,7 @@ test('Gmail takes priority and SMTP failure falls back to Resend', async t => {
   resend.mock.mockImplementation(async () => Response.json({ id: 'welcome' }));
   assert.equal(await service.welcome({ name: 'Ada <admin>', email: 'ada@example.org' }), true);
   assert.equal(resend.mock.callCount(), 2);
+  assert.ok(JSON.parse(resend.mock.calls[1].arguments[1].body).html.includes(banner));
 });
 
 test('Live projects: creation, sessions, membership and counts', { skip: process.env.LIVE_PROJECTS !== '1' }, async t => {
